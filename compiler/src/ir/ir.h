@@ -29,6 +29,12 @@ typedef enum IRInstructionKind {
     IR_INSTRUCTION_RETURN
 } IRInstructionKind;
 
+typedef struct IRDeclaration {
+    char *const name;
+
+    IRValue value;
+} IRDeclaration;
+
 typedef struct IRInstruction {
     IRInstructionKind kind;
     SourceSpan source_span;
@@ -67,15 +73,16 @@ typedef struct IRFunction {
 } IRFunction;
 
 typedef struct IRModule {
+    Vector IRDeclarations;
     IRFunction *functions;
     size_t function_count;
     size_t function_capacity;
 } IRModule;
 
-bool ir_instruction_append(IRBasicBlock *block, const IRInstruction *instruction);
-bool ir_block_append(IRFunction *function, const IRBasicBlock *block);
-bool ir_function_append(IRModule *module, const IRFunction *function);
+Error ir_instruction_append(IRBasicBlock *block, const IRInstruction *instruction);
+Error ir_block_append(IRFunction *function, const IRBasicBlock *block);
+Error ir_function_append(IRModule *module, const IRFunction *function);
 
-bool lower_ast(TranslationUnit *unit, IRModule *module);
+Error lower_ast(TranslationUnit *unit, IRModule *module);
 
 #endif //NA_16_IR_H

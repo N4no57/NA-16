@@ -1,41 +1,57 @@
 #include "analyser.h"
 
-bool analyse_statement(SemanticContext *context, const Statement *statement);
-bool analyse_compound_statement(SemanticContext *context, const CompoundStatement *compound);
-
-bool analyse_statement(SemanticContext *context, const Statement *statement) {
+Error analyse_statement(SemanticContext *context, const Statement *statement) {
     if (statement->kind == STATEMENT_COMPOUND) {
-        if (!analyse_compound_statement(context, statement->data.compound_statement)) {
-            return false;
-        }
+        SymbolFrame frame = {
+            .frame_id = context->symbolStack.length
+        };
+        const Error code = vector_init(&frame.symbols, sizeof(Symbol));
+        if (code != ERROR_OK) return code;
+
+        
     } else if (statement->kind == STATEMENT_JUMP) {
         const JumpStatement *jump_statement = &statement->data.jump_statement;
 
         if (jump_statement->kind == JUMP_STATEMENT_RETURN) {
-            const CType *type = jump_statement->data.return_statement.expression->type;
-            return type->kind == context->current_function_return_type->kind;
+
         }
     }
 
-    return true;
+    return ERROR_OK;
 }
 
-bool analyse_compound_statement(SemanticContext *context, const CompoundStatement *compound) {
-    for (size_t i = 0; i < compound->items.length; i++) {
-        const BlockItem *item = &((BlockItem *)compound->items.data)[i];
+Error analyse_function_definition(SemanticContext *context, const FunctionDefinition *function) {
+    // TODO figure out current function return type
 
-        if (item->kind == BLOCK_ITEM_STATEMENT) {
-            if (!analyse_statement(context, &item->data.statement)) {
-                return false;
-            }
+    return analyse_statement(context, function->body);
+}
+
+Error analyse_declaration(SemanticContext *context, const Declaration *declaration) {
+    CType *type; // TODO get type from declaration
+
+    // for each declarator generate symbol
+    for (size_t i = 0; i < declaration->declarator_count; i++) {
+        InitDeclarator *init_dec = &declaration->declarators[i];
+        Declarator *decl = init_dec->declarator;
+
+        decl->
+    }
+
+    // for each initializer check if valid
+
+    return ERROR_OK;
+}
+
+Error analyse_translation_unit(SemanticContext *context, const TranslationUnit *unit) {
+    for (size_t i = 0; i < unit->length; i++) {
+        const ExternalDeclaration *declaration = &((ExternalDeclaration *)unit->data)[i];
+        if (declaration->kind == EXTERNAL_DECLARATION_DECLARATION) {
+            const Error code = 0; // TODO
+        } else {
+            const Error code = analyse_function_definition(context, &declaration->data.function_definition);
+            if (code != ERROR_OK) return code;
         }
     }
 
-    return true;
-}
-
-bool analyse_function_definition(SemanticContext *context, const FunctionDefinition *function) {
-    context->current_function_return_type = function->return_type;
-
-    return analyse_compound_statement(context, &function->body);
+    return ERROR_OK;
 }
