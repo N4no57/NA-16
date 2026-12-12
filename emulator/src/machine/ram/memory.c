@@ -28,7 +28,7 @@ bool resolve_address(Machine *machine, u64 virtual_address, u64 *physical_addres
     return true;
 }
 
-bool read_byte(Machine *machine, const u16 address, u64 *value) {
+bool read_byte(Machine *machine, const u64 address, u64 *value) {
     u64 physical_address;
     if (!resolve_address(machine, address, &physical_address)) return false;
 
@@ -47,7 +47,7 @@ bool read_word(Machine *machine, const u64 address, u64 *value) {
     return true;
 }
 
-bool write_byte(Machine *machine, const u16 address, const u8 value) {
+bool write_byte(Machine *machine, const u64 address, const u8 value) {
     u64 physical_address;
 
     if (!resolve_address(machine, address, &physical_address)) return false;
@@ -57,7 +57,7 @@ bool write_byte(Machine *machine, const u16 address, const u8 value) {
     return true;
 }
 
-bool write_word(Machine *machine, const u16 address, const u16 value) {
+bool write_word(Machine *machine, const u64 address, const u16 value) {
     return write_byte(machine, address, value & 0xFF) &&
         write_byte(machine, address + 1, value >> 8 & 0xFF);
 }
@@ -69,7 +69,6 @@ bool fetch_byte(Machine *machine, u64 *value) {
             raise_exception(machine, PF, machine->cpu.sys.PC);
             return false;
         }
-
     }
 
     return read_byte(machine, machine->cpu.sys.PC++, value);

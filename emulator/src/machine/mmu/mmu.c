@@ -14,7 +14,7 @@ bool translate(Machine *machine, const u32 vaddr, u32 *address) {
             return false;
         }
 
-        *address = entry.frame & 0xFFFFF000 | vaddr & 0xFFF;
+        *address = (entry.frame & 0xFFFFF000) | (vaddr & 0xFFF);
         return true;
     }
 
@@ -26,7 +26,7 @@ bool translate(Machine *machine, const u32 vaddr, u32 *address) {
         return false;
     }
 
-    *address = entry.frame & 0xFFFFF000 | vaddr & 0xFFF;
+    *address = (entry.frame & 0xFFFFF000) | (vaddr & 0xFFF);
     return true;
 }
 

@@ -7,6 +7,10 @@ add_executable(Emulator src/main.c
         src/machine/cpu/cpu.c src/machine/cpu/cpu.h
         src/machine/ram/memory.c src/machine/ram/memory.h
         src/machine/cpu/instructions/inst.h src/machine/cpu/instructions/inst.c
+        src/machine/machine.c src/machine/machine.h
+        src/machine/mmu/mmu.c src/machine/mmu/mmu.h
+        src/machine/PIC/pic.c src/machine/PIC/pic.h
+        src/machine/FDC/fdc.c src/machine/FDC/fdc.h
 
         src/machine/cpu/instructions/handlers/ALU_ops/add.c
         src/machine/cpu/instructions/handlers/ALU_ops/sub.c
@@ -44,12 +48,7 @@ add_executable(Emulator src/main.c
         src/machine/cpu/instructions/handlers/control_flow/jle.c
         src/machine/cpu/instructions/handlers/control_flow/call.c
         src/machine/cpu/instructions/handlers/control_flow/ret.c
-        src/machine/machine.h
-        src/machine/mmu/mmu.c
-        src/machine/mmu/mmu.h
-        src/machine/PIC/pic.c
-        src/machine/PIC/pic.h
-        src/machine/machine.c
+
         src/machine/cpu/instructions/handlers/system_instructions/int.c
         src/machine/cpu/instructions/handlers/system_instructions/iret.c
 )
