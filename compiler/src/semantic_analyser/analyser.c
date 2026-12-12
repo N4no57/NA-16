@@ -34,7 +34,7 @@ Error analyse_declaration(SemanticContext *context, const Declaration *declarati
         InitDeclarator *init_dec = &declaration->declarators[i];
         Declarator *decl = init_dec->declarator;
 
-        decl->
+        // decl->
     }
 
     // for each initializer check if valid

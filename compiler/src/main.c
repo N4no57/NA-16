@@ -54,9 +54,9 @@ int main(void) {
     {
         FILE *f = fopen("test.ir", "w");
 
-        for (IRModule) {
-
-        }
+        // for (IRModule) {
+        //
+        // }
 
     }
 

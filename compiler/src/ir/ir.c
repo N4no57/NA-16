@@ -202,7 +202,7 @@ static Error lower_declaration(Declaration *declaration, Vector *decl_list) {
 
     for (size_t i = 0; i < declaration->declarator_count; i++) {
         InitDeclarator *init_declarator = &declaration->declarators[i];
-        init_declarator->declarator.
+        // init_declarator->declarator.
     }
 
     return ERROR_OK;
