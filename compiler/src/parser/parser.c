@@ -1110,7 +1110,18 @@ Error parse_declaration(Parser *p, Declaration *declaration) {
         tok = parser_peek(p, 0);
 
         if (tok->kind == C_TOKEN_ASSIGN) {
+            code = parser_consume(p, nullptr);
+            if (code != ERROR_OK) return code;
+            tok = parser_peek(p, 0);
 
+            init_declarator.initializer = malloc(sizeof(Initializer));
+
+            if (tok->kind == C_TOKEN_LEFT_BRACE) {
+                // TODO initializer list bs
+            } else {
+                init_declarator.initializer->kind = INITIALIZER_EXPRESSION;
+                init_declarator.initializer->expression = parse_expression(p, BP_ASSIGNMENT);
+            }
         }
 
         code = vector_push(&init_declarator_list, &init_declarator);
@@ -1483,10 +1494,13 @@ Error parse_external_declaration(Parser *p, TranslationUnit *unit) {
             if (code != ERROR_OK) return code;
             tok = parser_peek(p, 0);
 
+            init_declarator.initializer = malloc(sizeof(Initializer));
+
             if (tok->kind == C_TOKEN_LEFT_BRACE) {
                 // TODO initializer list bs
             } else {
-                init_declarator.initializer = parse_expression(p, BP_ASSIGNMENT);
+                init_declarator.initializer->kind = INITIALIZER_EXPRESSION;
+                init_declarator.initializer->expression = parse_expression(p, BP_ASSIGNMENT);
             }
         }
 
