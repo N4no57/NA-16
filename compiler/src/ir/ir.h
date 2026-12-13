@@ -13,19 +13,65 @@ typedef enum IRValueKind {
     IR_VALUE_TEMPORARY
 } IRValueKind;
 
-typedef uint32_t IRValueID;
+typedef u64 IRValueID;
 
 typedef struct IRValue {
     IRValueKind kind;
     const CType *type;
 
     union {
-        uint64_t integer_constant;
+        u64 integer_constant;
         IRValueID temporary;
     } data;
 } IRValue;
 
 typedef enum IRInstructionKind {
+    // Constants
+    IR_INSTRUCTION_CONSTANT,
+
+    // Memory
+    IR_INSTRUCTION_LOAD,
+    IR_INSTRUCTION_STORE,
+    IR_INSTRUCTION_ADDRESS,
+
+    // Unary arithmetic
+    IR_INSTRUCTION_NEGATE,
+    IR_INSTRUCTION_BITWISE_NOT,
+    IR_INSTRUCTION_LOGICAL_NOT,
+
+    // Arithmetic
+    IR_INSTRUCTION_ADD,
+    IR_INSTRUCTION_SUBTRACT,
+    IR_INSTRUCTION_MULTIPLY,
+    IR_INSTRUCTION_DIVIDE,
+    IR_INSTRUCTION_MODULO,
+
+    // Bitwise
+    IR_INSTRUCTION_BITWISE_AND,
+    IR_INSTRUCTION_BITWISE_OR,
+    IR_INSTRUCTION_BITWISE_XOR,
+    IR_INSTRUCTION_SHIFT_LEFT,
+    IR_INSTRUCTION_SHIFT_RIGHT,
+
+    // Comparisons
+    IR_INSTRUCTION_EQUAL,
+    IR_INSTRUCTION_NOT_EQUAL,
+    IR_INSTRUCTION_LESS_THAN,
+    IR_INSTRUCTION_LESS_EQUAL,
+    IR_INSTRUCTION_GREATER_THAN,
+    IR_INSTRUCTION_GREATER_EQUAL,
+
+    // Type conversions
+    IR_INSTRUCTION_CAST,
+
+    // Control flow
+    IR_INSTRUCTION_JUMP,
+    IR_INSTRUCTION_BRANCH,
+
+    // Functions
+    IR_INSTRUCTION_CALL,
+
+    // Return
     IR_INSTRUCTION_RETURN
 } IRInstructionKind;
 
@@ -35,11 +81,57 @@ typedef struct IRDeclaration {
     IRValue value;
 } IRDeclaration;
 
+typedef uint32_t IRBlockID;
+
 typedef struct IRInstruction {
     IRInstructionKind kind;
     SourceSpan source_span;
 
     union {
+        struct {
+            IRValue value;
+        } constant_instruction;
+
+        struct {
+            IRValue address;
+            IRValue result;
+        } load_instruction;
+
+        struct {
+            IRValue address;
+            IRValue value;
+        } store_instruction;
+
+        struct {
+            IRValue lhs;
+            IRValue rhs;
+            IRValue result;
+        } binary_instruction;
+
+        struct {
+            IRValue operand;
+            const CType *target_type;
+            IRValue result;
+        } cast_instruction;
+
+        struct {
+            IRBlockID target;
+        } jump_instruction;
+
+        struct {
+            IRValue condition;
+            IRBlockID true_target;
+            IRBlockID false_target;
+        } branch_instruction;
+
+        struct {
+            IRValue callee;
+            IRValue *arguments;
+            size_t argument_count;
+            IRValue result;
+            bool has_result;
+        } call_instruction;
+
         struct {
             bool has_value;
             IRValue value;
@@ -47,14 +139,10 @@ typedef struct IRInstruction {
     } data;
 } IRInstruction;
 
-typedef uint32_t IRBlockID;
-
 typedef struct IRBasicBlock {
     IRBlockID id;
 
-    IRInstruction *instructions;
-    size_t instruction_count;
-    size_t instruction_capacity;
+    Vector instructions;
 
     bool terminated;
 } IRBasicBlock;
@@ -65,24 +153,18 @@ typedef struct IRFunction {
 
     const CType *return_type;
 
-    IRBasicBlock *blocks;
-    size_t block_count;
-    size_t block_capacity;
+    Vector blocks;
 
     IRBlockID entry_block;
 } IRFunction;
 
 typedef struct IRModule {
     Vector IRDeclarations;
-    IRFunction *functions;
-    size_t function_count;
-    size_t function_capacity;
+    Vector IRFunctions;
 } IRModule;
 
-Error ir_instruction_append(IRBasicBlock *block, const IRInstruction *instruction);
-Error ir_block_append(IRFunction *function, const IRBasicBlock *block);
-Error ir_function_append(IRModule *module, const IRFunction *function);
+Error destroy_module(IRModule *module);
 
-Error lower_ast(TranslationUnit *unit, IRModule *module);
+Error lower_ast(const TranslationUnit *unit, IRModule *module);
 
 #endif //NA_16_IR_H
