@@ -42,13 +42,7 @@ int main(void) {
     //
     // analyse_translation_unit(&semantic_context, unit.data);
 
-    IRModule module = {
-        .function_capacity = unit.capacity,
-        .function_count = unit.length
-    };
-
-    module.functions = malloc(sizeof(IRFunction) * module.function_capacity);
-
+    IRModule module;
     lower_ast(&unit, &module);
 
     {
@@ -58,9 +52,9 @@ int main(void) {
         //
         // }
 
-    }
+        fclose(f);
 
-    return 0;
+    }
 
     {
         FILE *output = fopen("a.asm", "w");
@@ -70,6 +64,7 @@ int main(void) {
 
     translation_unit_destroy(&unit);
     source_file_destroy(&file);
+    destroy_module(&module);
 
     return EXIT_SUCCESS;
 }
