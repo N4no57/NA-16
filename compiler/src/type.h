@@ -27,7 +27,9 @@ typedef enum CTypeKind {
     CTYPE_DOUBLE,
     CTYPE_LONG_DOUBLE,
 
-    CTYPE_POINTER
+    CTYPE_POINTER,
+
+    CTYPE_NONE
 } CTypeKind;
 
 typedef enum CTypeQualifier {

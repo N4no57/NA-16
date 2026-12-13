@@ -27,7 +27,7 @@ typedef struct LoweringContext {
 } LoweringContext;
 
 static Error getSymbol(LoweringContext *ctx, const char *name, IRSymbol **result) {
-    for (u64 i = ctx->symbol_stack.length; i != 0; --i) {
+    for (u64 i = ctx->symbol_stack.length; i-- > 0;) {
         SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[i];
         for (u64 j = 0; j < frame->symbols.length; j++) {
             IRSymbol *symbol = &((IRSymbol *)frame->symbols.data)[j];
@@ -38,6 +38,7 @@ static Error getSymbol(LoweringContext *ctx, const char *name, IRSymbol **result
         }
     }
 
+    *result = nullptr;
     return ERROR_NOT_FOUND;
 }
 
@@ -121,6 +122,37 @@ Error destroy_module(IRModule *module) {
     return vector_destroy(&module->IRFunctions);
 }
 
+static Error get_var_name(Declarator *top, Declarator **result) {
+    Declarator *name = top;
+    while (1) {
+        if (name->kind == DECL_IDENTIFIER) break;
+
+        if (name->kind == DECL_FUNCTION) {
+            name = name->function.inner;
+            continue;
+        }
+
+        if (name->kind == DECL_ARRAY) {
+            name = name->array.inner;
+            continue;
+        }
+
+        if (name->kind == DECL_POINTER) {
+            name = name->pointer.inner;
+            continue;
+        }
+
+        if (name->kind == DECL_ABSTRACT) {
+            return ERROR_INTERNAL; // PANIC cus idk what to do with this
+        }
+
+        return ERROR_OUT_OF_RANGE;
+    }
+
+    *result = name;
+    return ERROR_OK;
+}
+
 static CTypeKind specifier_to_ctype(DeclarationSpecifiers specifiers) {
     CTypeKind type =  specifier_to_ctype_table[specifiers.type_specifiers];
 
@@ -153,6 +185,7 @@ static CTypeKind intsuf_to_ctype(IntegerSuffix suffix) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement, IRBasicBlock *block);
+static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration);
 
 static Error lower_lvalue();
 
@@ -169,8 +202,21 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
                 .data.integer_constant = expression->constant.integer.unsigned_int,
             };
         } return ERROR_OK;
-        case EXPR_IDENTIFIER:
-            return ERROR_NOT_IMPLEMENTED;
+        case EXPR_IDENTIFIER: {
+            IRSymbol *symbol;
+            getSymbol(ctx, expression->identifier.name.data.string_or_character.str, &symbol);
+
+            IRInstruction instruction = {
+                .kind = IR_INSTRUCTION_LOAD
+            };
+            instruction.data.load_instruction.address = symbol->value;
+            instruction.data.load_instruction.result.kind = IR_VALUE_TEMPORARY;
+            instruction.data.load_instruction.result.data.temporary = get_temp(ctx);
+
+            vector_push(&ctx->block->instructions, &instruction);
+
+            *result = instruction.data.load_instruction.result;
+        } return ERROR_OK;
         case EXPR_BINARY: {
             IRInstruction instruction = {0};
             instruction.kind = bin_op_to_instruction[expression->binary.op];
@@ -274,6 +320,16 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement, I
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement, IRBasicBlock *block) {
     const Vector *stmts = &statement->data.compound_statement.items;
 
+    // this is a new scope so push a new symbol frame
+    {
+        SymbolFrame frame = {0};
+        Error code = vector_init(&frame.symbols, sizeof(IRSymbol));
+        if (code != ERROR_OK) return code; // TODO cleanup
+
+        code = vector_push(&ctx->symbol_stack, &frame);
+        if (code != ERROR_OK) return code; // TODO cleanup
+    }
+
     for (size_t i = 0; i < stmts->length; i++) {
         const BlockItem *item = &((BlockItem *)stmts->data)[i];
 
@@ -283,43 +339,59 @@ static Error lower_compound_statement(LoweringContext *ctx, const Statement *sta
                 if (code != ERROR_OK) return code;
             } break;
             case BLOCK_ITEM_DECLARATION: {
-                lower_declaration(ctx, &item->data.declaration, block);
+                SymbolFrame *frame = (SymbolFrame *)ctx->symbol_stack.data + (ctx->symbol_stack.length - 1);
+                const size_t stack_top = frame->symbols.length;
+                lower_declaration(ctx, &item->data.declaration);
+                // TODO failure check
+
+                const size_t new_stack_top = frame->symbols.length;
+                const size_t new_symbol_start = new_stack_top - stack_top;
+
+                for (u64 sID = stack_top; sID < new_symbol_start; sID++) {
+                    const IRSymbol *symbol = (IRSymbol *)frame->symbols.data + sID;
+
+                    IRInstruction instruction = {
+                        .kind = IR_INSTRUCTION_ALLOCATE,
+                        .source_span = item->span,
+                    };
+                    instruction.data.allocate_instruction.type = symbol->type;
+                    instruction.data.allocate_instruction.address.kind = IR_VALUE_TEMPORARY;
+                    instruction.data.allocate_instruction.address.data.temporary = get_temp(ctx);
+
+                    Error code = vector_push(&block->instructions, &instruction);
+                    // TODO error check
+
+                    if (symbol->value.kind != IR_VALUE_NONE) {
+                        IRValue address = instruction.data.allocate_instruction.address;
+
+                        instruction = (IRInstruction){
+                            .kind = IR_INSTRUCTION_STORE,
+                            .source_span = item->span,
+                        };
+                        instruction.data.store_instruction.address = address;
+                        instruction.data.store_instruction.value = symbol->value;
+
+                        code = vector_push(&block->instructions, &instruction);
+                        // TODO error check
+                    }
+                }
             } break;
         }
     }
 
+    // pop the top symbol frame
+    const Error code = vector_pop(&ctx->symbol_stack, nullptr);
+    if (code != ERROR_OK) return code; // TODO cleanup
+
     return ERROR_OK;
 }
 
-static Error lower_function_definition(LoweringContext *ctx, const FunctionDefinition *function, IRModule *module) {
-    const Declarator *func_name = &function->declarator;
-    while (1) {
-        if (func_name->kind == DECL_IDENTIFIER) break;
-
-        if (func_name->kind == DECL_FUNCTION) {
-            func_name = func_name->function.inner;
-            continue;
-        }
-
-        if (func_name->kind == DECL_ARRAY) {
-            func_name = func_name->array.inner;
-            continue;
-        }
-
-        if (func_name->kind == DECL_POINTER) {
-            func_name = func_name->pointer.inner;
-            continue;
-        }
-
-        if (func_name->kind == DECL_ABSTRACT) {
-            return ERROR_INTERNAL; // PANIC cus idk what to do with this
-        }
-
-        return ERROR_OUT_OF_RANGE;
-    }
+static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition *function, IRModule *module) {
+    Declarator *func_name;
+    get_var_name(&function->declarator, &func_name);
 
     // check if function already exists
-    {
+    { // TODO move this to semantic analyser
         const SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[0];
         for (u64 i = 0; i < frame->symbols.length; i++) {
             const IRSymbol *symbol = &((IRSymbol *)frame->symbols.data)[i];
@@ -399,12 +471,26 @@ static Error lower_function_definition(LoweringContext *ctx, const FunctionDefin
     return vector_push(&module->IRFunctions, &func);
 }
 
-static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration, Vector *decl_list) {
+static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration) {
     const CType *type = ctype_builtin(specifier_to_ctype(declaration->specifiers));
 
     for (size_t i = 0; i < declaration->declarator_count; i++) {
         InitDeclarator *init_declarator = &declaration->declarators[i];
-        // init_declarator->declarator.
+        Declarator *name;
+        get_var_name(init_declarator->declarator, &name);
+
+        IRSymbol symbol = {
+            .name = name->identifier,
+            .type = type,
+            .storage_class = declaration->specifiers.storage_class
+        };
+
+        if (init_declarator->initializer) {
+            lower_expression(ctx, init_declarator->initializer->expression, &symbol.value);
+        }
+
+        SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[ctx->symbol_stack.length - 1];
+        vector_push(&frame->symbols, &symbol);
     }
 
     return ERROR_OK;
@@ -431,7 +517,7 @@ Error lower_ast(const TranslationUnit *unit, IRModule *module) {
 
     error = vector_init(&ctx.symbol_stack, sizeof(SymbolFrame));
     if (error != ERROR_OK) {
-            destroy_module(module);
+        destroy_module(module);
         return error;
     }
 
@@ -452,7 +538,7 @@ Error lower_ast(const TranslationUnit *unit, IRModule *module) {
     }
 
     for (size_t i = 0; i < unit->length; i++) {
-        const ExternalDeclaration *item = &((ExternalDeclaration *)unit->data)[i];
+        ExternalDeclaration *item = &((ExternalDeclaration *)unit->data)[i];
 
         if (item->kind == EXTERNAL_DECLARATION_FUNCTION_DEFINITION) {
             error = lower_function_definition(&ctx, &item->data.function_definition, module);
@@ -461,7 +547,25 @@ Error lower_ast(const TranslationUnit *unit, IRModule *module) {
             ctx.function = nullptr;
             ctx.next_temp = 0;
         } else if (item->kind == EXTERNAL_DECLARATION_DECLARATION) {
-            error = lower_declaration(&ctx, &item->data.declaration, &module->IRDeclarations);
+            const SymbolFrame *frame = ctx.symbol_stack.data;
+            const size_t frame_top = frame->symbols.length;
+            error = lower_declaration(&ctx, &item->data.declaration);
+            // TODO failure check
+
+            const size_t frame_new = frame->symbols.length;
+            const size_t new_symbols = frame_new - frame_top;
+
+            for (u64 sID = frame_top; sID < new_symbols; sID++) {
+                const IRSymbol *symbol = ((IRSymbol *)frame->symbols.data) + sID;
+
+                IRDeclaration decl = {
+                    .name = strdup(symbol->name.data.string_or_character.str),
+                    .value = symbol->value
+                };
+
+                error = vector_push(&module->IRDeclarations, &decl);
+                // TODO failure check
+            }
         }
 
         if (error != ERROR_OK) {

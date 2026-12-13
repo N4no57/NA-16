@@ -35,8 +35,26 @@ static bool emit_value(FILE *output, const IRValue *value) {
 static bool emit_instruction(FILE *output, const IRInstruction *inst) {
     switch (inst->kind) {
         case IR_INSTRUCTION_CONSTANT:
-        case IR_INSTRUCTION_LOAD:
-        case IR_INSTRUCTION_STORE:
+            break;
+        case IR_INSTRUCTION_LOAD: {
+            fprintf(output, "\tload ");
+            emit_value(output, &inst->data.load_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.load_instruction.address);
+            fprintf(output, "\n");
+        } return true;
+        case IR_INSTRUCTION_STORE: {
+            fprintf(output, "\tstore ");
+            emit_value(output, &inst->data.store_instruction.address);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.load_instruction.result);
+            fprintf(output, "\n");
+        } return true;
+        case IR_INSTRUCTION_ALLOCATE: {
+            fprintf(output, "\talloc ");
+            emit_value(output, &inst->data.allocate_instruction.address);
+            fprintf(output, "\n");
+        } return true;
         case IR_INSTRUCTION_ADDRESS:
             break;
         case IR_INSTRUCTION_NEGATE: {

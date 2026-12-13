@@ -43,7 +43,7 @@ int main(void) {
     // analyse_translation_unit(&semantic_context, unit.data);
 
     IRModule module;
-    lower_ast(&unit, &module);
+    code = lower_ast(&unit, &module);
 
     {
         FILE *f = fopen("test.ir", "w");

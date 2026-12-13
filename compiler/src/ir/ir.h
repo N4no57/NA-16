@@ -8,9 +8,11 @@
 #include "../type.h"
 
 typedef enum IRValueKind {
+    IR_VALUE_NONE,
+
     IR_VALUE_INTEGER_CONSTANT,
 
-    IR_VALUE_TEMPORARY
+    IR_VALUE_TEMPORARY,
 } IRValueKind;
 
 typedef u64 IRValueID;
@@ -32,6 +34,7 @@ typedef enum IRInstructionKind {
     // Memory
     IR_INSTRUCTION_LOAD,
     IR_INSTRUCTION_STORE,
+    IR_INSTRUCTION_ALLOCATE,
     IR_INSTRUCTION_ADDRESS,
 
     // Unary arithmetic
@@ -101,6 +104,11 @@ typedef struct IRInstruction {
             IRValue address;
             IRValue value;
         } store_instruction;
+
+        struct {
+            IRValue address;
+            const CType *type;
+        } allocate_instruction;
 
         struct {
             IRValue lhs;
