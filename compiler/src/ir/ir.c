@@ -3,50 +3,47 @@
 #include <stdlib.h>
 #include <string.h>
 
-Error ir_instruction_append(IRBasicBlock *block, const IRInstruction *instruction) {
-    if (block->instruction_count >= block->instruction_capacity) {
-        if (block->instruction_capacity == 0) block->instruction_capacity = 8;
-        else block->instruction_capacity *= 2;
-        IRInstruction *tmp = realloc(block->instructions, sizeof(IRInstruction) * block->instruction_capacity);
-        if (tmp == nullptr) {
-            return false;
+typedef struct IRSymbol {
+    CToken name;
+    const CType *type;
+    IRValue value;
+    StorageClass storage_class;
+} IRSymbol;
+
+typedef struct SymbolFrame {
+    Vector symbols; // IRSymbol
+} SymbolFrame;
+
+typedef struct LoweringContext {
+    IRModule *module;
+    IRFunction *function;
+    IRBasicBlock *block;
+
+    // Symbol resolution
+    Vector symbol_stack; // symbol frame
+
+    // Temporary value generation
+    IRValueID next_temp;
+} LoweringContext;
+
+static Error getSymbol(LoweringContext *ctx, const char *name, IRSymbol **result) {
+    for (u64 i = ctx->symbol_stack.length; i != 0; --i) {
+        SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[i];
+        for (u64 j = 0; j < frame->symbols.length; j++) {
+            IRSymbol *symbol = &((IRSymbol *)frame->symbols.data)[j];
+            if (strcmp(name, symbol->name.data.string_or_character.str) == 0) {
+                *result = symbol;
+                return ERROR_OK;
+            }
         }
-        block->instructions = tmp;
     }
 
-    block->instructions[block->instruction_count++] = *instruction;
-    return true;
+    return ERROR_NOT_FOUND;
 }
 
-Error ir_block_append(IRFunction *function, const IRBasicBlock *block) {
-    if (function->block_count >= function->block_capacity) {
-        if(function->block_capacity == 0) function->block_capacity = 8;
-        else function->block_capacity *= 2;
-
-        IRBasicBlock *tmp = realloc(function->blocks, sizeof(IRBasicBlock) * function->block_capacity);
-        if (tmp == nullptr) {
-            return false;
-        }
-        function->blocks = tmp;
-    }
-
-    function->blocks[function->block_count++] = *block;
-    return true;
+static IRValueID get_temp(LoweringContext *ctx) {
+    return ctx->next_temp++;
 }
-
-// bool ir_function_append(IRModule *module, const IRFunction *function) {
-//     if (module->function_count >= module->function_capacity) {
-//         module->function_capacity *= 2;
-//         IRFunction *tmp = realloc(module->functions, sizeof(IRFunction) * module->function_capacity);
-//         if (tmp == nullptr) {
-//             return false;
-//         }
-//         module->functions = tmp;
-//     }
-//
-//     module->functions[module->function_count++] = *function;
-//     return true;
-// }
 
 static constexpr CTypeKind specifier_to_ctype_table[0x1FF] = { // TODO fix magic number
     [TYPE_SPEC_CHAR | TYPE_SPEC_UNSIGNED] = CTYPE_UNSIGNED_CHAR,
@@ -62,7 +59,69 @@ static constexpr CTypeKind specifier_to_ctype_table[0x1FF] = { // TODO fix magic
     [TYPE_SPEC_VOID] = CTYPE_VOID
 };
 
-CTypeKind specifier_to_ctype(DeclarationSpecifiers specifiers) {
+static constexpr IRInstructionKind bin_op_to_instruction[] = {
+    [BIN_OP_MULTIPLY] = IR_INSTRUCTION_MULTIPLY,
+    [BIN_OP_DIVIDE] = IR_INSTRUCTION_DIVIDE,
+    [BIN_OP_MOD] = IR_INSTRUCTION_MODULO,
+    [BIN_OP_ADD] = IR_INSTRUCTION_ADD,
+    [BIN_OP_SUBTRACT] = IR_INSTRUCTION_SUBTRACT,
+    [BIN_OP_SHIFT_LEFT] = IR_INSTRUCTION_SHIFT_LEFT,
+    [BIN_OP_SHIFT_RIGHT] = IR_INSTRUCTION_SHIFT_RIGHT,
+    [BIN_OP_LESS] = IR_INSTRUCTION_LESS_THAN,
+    [BIN_OP_GREATER] = IR_INSTRUCTION_GREATER_THAN,
+    [BIN_OP_LESS_OR_EQUAL] = IR_INSTRUCTION_LESS_EQUAL,
+    [BIN_OP_GREATER_OR_EQUAL] = IR_INSTRUCTION_GREATER_EQUAL,
+    [BIN_OP_EQUAL] = IR_INSTRUCTION_EQUAL,
+    [BIN_OP_NOT_EQUAL] = IR_INSTRUCTION_NOT_EQUAL,
+    [BIN_OP_BITWISE_AND] = IR_INSTRUCTION_BITWISE_AND,
+    [BIN_OP_EXCLUSIVE_OR] = IR_INSTRUCTION_BITWISE_XOR,
+    [BIN_OP_INCLUSIVE_OR] = IR_INSTRUCTION_BITWISE_OR,
+    [BIN_OP_LOGICAL_AND] = 0x404,
+    [BIN_OP_LOGICAL_OR] = 0x404,
+    [BIN_OP_COMMA] = 0x404
+};
+
+static constexpr IRInstructionKind op_to_instruction[] = {
+    [OP_PREFIX_INCREMENT] = 0x404,
+    [OP_PREFIX_DECREMENT] = 0x404,
+    [OP_POSTFIX_INCREMENT] = 0x404,
+    [OP_POSTFIX_DECREMENT] = 0x404,
+    [OP_AMPERSAND] = IR_INSTRUCTION_ADDRESS,
+    [OP_ASTERISK] = 0x404,
+    [OP_PLUS] = 0x404,
+    [OP_MINUS] = IR_INSTRUCTION_NEGATE,
+    [OP_BITWISE_NOT] = IR_INSTRUCTION_BITWISE_NOT,
+    [OP_LOGICAL_NOT] = IR_INSTRUCTION_LOGICAL_NOT,
+    [OP_CAST] = IR_INSTRUCTION_CAST
+};
+
+static Error destroy_block(IRBasicBlock *block) {
+    return vector_destroy(&block->instructions);
+}
+
+static Error destroy_function(IRFunction *function) {
+    if (function->name) free(function->name);
+
+    for (size_t i = 0; i < function->blocks.length; i++) {
+        const Error code = destroy_block(&((IRBasicBlock *)function->blocks.data)[i]);
+        if (code != ERROR_OK) return code;
+    }
+
+    return vector_destroy(&function->blocks);
+}
+
+Error destroy_module(IRModule *module) {
+    Error code = vector_destroy(&module->IRDeclarations); // TODO this gonna be more complex later
+    if (code != ERROR_OK) return code;
+
+    for (size_t i = 0; i < module->IRFunctions.length; i++) {
+         code = destroy_function(&((IRFunction *)module->IRFunctions.data)[i]);
+        if (code != ERROR_OK) return code;
+    }
+    return vector_destroy(&module->IRFunctions);
+}
+
+static CTypeKind specifier_to_ctype(DeclarationSpecifiers specifiers) {
     CTypeKind type =  specifier_to_ctype_table[specifiers.type_specifiers];
 
     if (type == CTYPE_LONG || type == CTYPE_UNSIGNED_LONG) {
@@ -74,89 +133,166 @@ CTypeKind specifier_to_ctype(DeclarationSpecifiers specifiers) {
     return type;
 }
 
+static CTypeKind intsuf_to_ctype(IntegerSuffix suffix) {
+    switch (suffix.length) {
+        case INTEGER_SUFFIX_LENGTH_NONE:
+            return suffix.is_unsigned ? CTYPE_UNSIGNED_INT : CTYPE_INT;
+        case INTEGER_SUFFIX_LENGTH_LONG:
+            return suffix.is_unsigned ? CTYPE_UNSIGNED_LONG : CTYPE_LONG;
+        case INTEGER_SUFFIX_LENGTH_LONG_LONG:
+            return suffix.is_unsigned ? CTYPE_UNSIGNED_LONG_LONG : CTYPE_LONG_LONG;
+    }
+
+    return CTYPE_NONE;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///
 /// AST -> IR lowerer
 ///
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// static Error lower_compound_statement(CompoundStatement *statement, IRBasicBlock *block);
-//
-// static Error lower_expression(Expr *expression, IRValue *result) {
-//     switch (expression->kind) {
-//         case EXPR_INTEGER:
-//             *result = (IRValue){
-//                 .kind = IR_VALUE_INTEGER_CONSTANT,
-//                 .type = expression->type,
-//                 .data.integer_constant = expression->data.integer_constant.value,
-//             };
-//             return true;
-//         case EXPRESSION_COMMA:
-//             // if (!lower_expression(expression->data.comma.left, )) return false;
-//             // if (!lower_expression(expression->data.comma.right, )) return false;
-//             break;
-//     }
-//
-//     return false;
-// }
-//
-// static Error lower_jump_statement(JumpStatement *statement, IRBasicBlock *block) {
-//     IRInstruction instruction = {
-//         .kind = IR_INSTRUCTION_RETURN,
-//         .data.return_instruction = {
-//             .has_value = statement->data.return_statement.expression != nullptr
-//         }
-//     };
-//
-//     switch (statement->kind) {
-//         case JUMP_STATEMENT_RETURN:
-//             if (statement->data.return_statement.expression != nullptr) {
-//                 if (!lower_expression(statement->data.return_statement.expression, &instruction.data.return_instruction.value)) return false;
-//             }
-//             instruction.source_span = statement->data.return_statement.expression->span;
-//             block->terminated = true;
-//             return ir_instruction_append(block, &instruction);
-//     }
-//
-//     return false;
-// }
-//
-static Error lower_statement(Statement *statement, IRBasicBlock *block) {
-    switch (statement->kind) {
-        case STATEMENT_COMPOUND:
-            if (!lower_compound_statement(statement, block)) return false;
-            break;
-        case STATEMENT_JUMP:
-            if (!lower_jump_statement(&statement->data.jump_statement, block)) return false;
+static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement, IRBasicBlock *block);
+
+static Error lower_lvalue();
+
+static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRValue *result) {
+    switch (expression->kind) {
+        case EXPR_CONSTANT: {
+            if (expression->constant.kind != CONSTANT_INTEGER) {
+                return ERROR_NOT_IMPLEMENTED;
+            }
+
+            *result = (IRValue){
+                .kind = IR_VALUE_INTEGER_CONSTANT,
+                .type = ctype_builtin(intsuf_to_ctype(expression->constant.integer.suffix)),
+                .data.integer_constant = expression->constant.integer.unsigned_int,
+            };
+        } return ERROR_OK;
+        case EXPR_IDENTIFIER:
+            return ERROR_NOT_IMPLEMENTED;
+        case EXPR_BINARY: {
+            IRInstruction instruction = {0};
+            instruction.kind = bin_op_to_instruction[expression->binary.op];
+
+            lower_expression(ctx, expression->binary.left, &instruction.data.binary_instruction.lhs);
+            lower_expression(ctx, expression->binary.right, &instruction.data.binary_instruction.rhs);
+
+            instruction.data.binary_instruction.result = (IRValue){
+                .kind = IR_VALUE_TEMPORARY,
+                .data.temporary = get_temp(ctx)
+            };
+
+            vector_push(&ctx->block->instructions, &instruction);
+
+            *result = instruction.data.binary_instruction.result;
+        } return ERROR_OK;
+        case EXPR_UNARY: {
+            IRInstruction instruction = {0};
+            instruction.kind = op_to_instruction[expression->unary.op];
+
+            lower_expression(ctx, expression->unary.operand, &instruction.data.binary_instruction.lhs);
+
+            instruction.data.binary_instruction.result = (IRValue){
+                .kind = IR_VALUE_TEMPORARY,
+                .data.temporary = get_temp(ctx)
+            };
+
+            vector_push(&ctx->block->instructions, &instruction);
+
+            *result = instruction.data.binary_instruction.result;
+        } return ERROR_OK;
+        case EXPR_CALL:
+        case EXPR_SUBSCRIPT:
+        case EXPR_MEMBER:
+        case EXPR_ASSIGN:
+        case EXPR_CONDITIONAL:
+        case EXPR_CAST:
+            return ERROR_NOT_IMPLEMENTED;
+        default:
             break;
     }
 
-    return true;
+    return ERROR_INTERNAL;
 }
 
-static Error lower_compound_statement(Statement *statement, IRBasicBlock *block) {
-    Vector *stmts = &statement->data.compound_statement.items;
+static Error lower_jump_statement(LoweringContext *ctx, const JumpStatement *statement, IRBasicBlock *block) {
+    Error code;
+
+    IRInstruction instruction = {
+        .kind = IR_INSTRUCTION_RETURN,
+        .data.return_instruction = {
+            .has_value = statement->data.return_statement.expression != nullptr
+        }
+    };
+
+    switch (statement->kind) {
+        case JUMP_STATEMENT_RETURN:
+            if (statement->data.return_statement.expression != nullptr) {
+                code = lower_expression(ctx, statement->data.return_statement.expression, &instruction.data.return_instruction.value);
+                if (code != ERROR_OK) return code;
+            }
+            code = vector_push(&block->instructions, &instruction);
+            if (code != ERROR_OK) return code;
+            block->terminated = true;
+            return ERROR_OK;
+        case JUMP_STATEMENT_GOTO: // TODO
+        case JUMP_STATEMENT_CONTINUE:
+        case JUMP_STATEMENT_BREAK:
+            return ERROR_NOT_IMPLEMENTED;
+        default:
+            break;
+    }
+
+    return ERROR_INTERNAL;
+}
+
+static Error lower_statement(LoweringContext *ctx, const Statement *statement, IRBasicBlock *block) {
+    Error code;
+
+    switch (statement->kind) {
+        case STATEMENT_COMPOUND:
+            code = lower_compound_statement(ctx, statement, block);
+            if (code != ERROR_OK) return code;
+            break;
+        case STATEMENT_JUMP:
+            code = lower_jump_statement(ctx, &statement->data.jump_statement, block);
+            if (code != ERROR_OK) return code;
+            break;
+        case STATEMENT_LABELED: // TODO
+        case STATEMENT_EXPRESSION:
+        case STATEMENT_SELECTION:
+        case STATEMENT_ITERATION:
+            return ERROR_NOT_IMPLEMENTED;
+        default:
+            return ERROR_INTERNAL;
+    }
+
+    return ERROR_OK;
+}
+
+static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement, IRBasicBlock *block) {
+    const Vector *stmts = &statement->data.compound_statement.items;
 
     for (size_t i = 0; i < stmts->length; i++) {
-        BlockItem *item = &((BlockItem *)stmts->data)[i];
+        const BlockItem *item = &((BlockItem *)stmts->data)[i];
 
         switch (item->kind) {
-            case BLOCK_ITEM_STATEMENT:
-                if (!lower_statement(&item->data.statement, block)) return false;
-                break;
-            case BLOCK_ITEM_DECLARATION:
-                /*
-                 * TODO: lower declarations
-                 */
-                return false;
+            case BLOCK_ITEM_STATEMENT: {
+                Error code = lower_statement(ctx, &item->data.statement, block);
+                if (code != ERROR_OK) return code;
+            } break;
+            case BLOCK_ITEM_DECLARATION: {
+                lower_declaration(ctx, &item->data.declaration, block);
+            } break;
         }
     }
 
-    return true;
+    return ERROR_OK;
 }
 
-static Error lower_function_definition(FunctionDefinition *function, IRModule *module) {
-    Declarator *func_name = &function->declarator;
+static Error lower_function_definition(LoweringContext *ctx, const FunctionDefinition *function, IRModule *module) {
+    const Declarator *func_name = &function->declarator;
     while (1) {
         if (func_name->kind == DECL_IDENTIFIER) break;
 
@@ -176,37 +312,77 @@ static Error lower_function_definition(FunctionDefinition *function, IRModule *m
         }
 
         if (func_name->kind == DECL_ABSTRACT) {
-            return -1;
+            return ERROR_INTERNAL; // PANIC cus idk what to do with this
+        }
+
+        return ERROR_OUT_OF_RANGE;
+    }
+
+    // check if function already exists
+    {
+        const SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[0];
+        for (u64 i = 0; i < frame->symbols.length; i++) {
+            const IRSymbol *symbol = &((IRSymbol *)frame->symbols.data)[i];
+            if (strcmp(func_name->identifier.data.string_or_character.str, symbol->name.data.string_or_character.str) == 0) {
+                return ERROR_ALREADY_EXISTS;
+            }
         }
     }
 
     IRFunction func = {
         .name = strdup(func_name->identifier.data.string_or_character.str),
         .source_span = function->body->span,
-        .return_type = ctype_builtin(specifier_to_ctype(function->specifiers)),
-        .blocks = nullptr
+        .return_type = ctype_builtin(specifier_to_ctype(function->specifiers))
     };
 
-    if (func.name == nullptr) {
-        return false;
+    if (!func.name) return ERROR_ALLOCATION_FAILED;
+
+    Error code = vector_init(&func.blocks, sizeof(IRBasicBlock));
+    if (code != ERROR_OK) {
+        free(func.name);
+        return code;
     }
 
     {
-        const IRBasicBlock entry = {
+        // add function name to global symbol table
+        SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[0];
+        const IRSymbol symbol = {
+            .name = func_name->identifier,
+            .type = func.return_type,
+            .storage_class = function->specifiers.storage_class
+        };
+
+        vector_push(&frame->symbols, &symbol);
+
+        IRBasicBlock entry = {
             .id = 0
         };
 
-        if (!ir_block_append(&func, &entry)) {
-            // destroy ir function
-            return false;
+        code = vector_init(&entry.instructions, sizeof(IRInstruction));
+
+        if (code != ERROR_OK) {
+            destroy_function(&func);
+            return code;
+        }
+
+        code = vector_push(&func.blocks, &entry);
+
+        if (code != ERROR_OK) {
+            destroy_function(&func);
+            return code;
         }
     }
 
-    IRBasicBlock *entry_block = &func.blocks[func.entry_block];
+    IRBasicBlock *entry_block = func.blocks.data;
 
-    if (!lower_compound_statement(function->body, entry_block)) {
-        // destroy ir function
-        return false;
+    ctx->function = &func;
+    ctx->block = entry_block;
+
+    code = lower_compound_statement(ctx, function->body, entry_block);
+
+    if (code != ERROR_OK) {
+        destroy_function(&func);
+        return code;
     }
 
     if (!entry_block->terminated) {
@@ -216,14 +392,14 @@ static Error lower_function_definition(FunctionDefinition *function, IRModule *m
          * - Special handling for reaching the end of main.
          * - Non-void fallthrough behaviour.
          */
-        // destroy ir function
-        return false;
+        destroy_function(&func);
+        return ERROR_INTERNAL;
     }
 
-    // return ir_function_append(module, &func);
+    return vector_push(&module->IRFunctions, &func);
 }
 
-static Error lower_declaration(Declaration *declaration, Vector *decl_list) {
+static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration, Vector *decl_list) {
     const CType *type = ctype_builtin(specifier_to_ctype(declaration->specifiers));
 
     for (size_t i = 0; i < declaration->declarator_count; i++) {
@@ -234,20 +410,64 @@ static Error lower_declaration(Declaration *declaration, Vector *decl_list) {
     return ERROR_OK;
 }
 
-Error lower_ast(TranslationUnit *unit, IRModule *module) {
-    vector_init(&module->IRDeclarations, sizeof(IRDeclaration));
+Error lower_ast(const TranslationUnit *unit, IRModule *module) {
+    Error error = ERROR_OK;
+    error = vector_init(&module->IRDeclarations, sizeof(IRDeclaration));
+    if (error != ERROR_OK) return error;
 
-    for (size_t i = 0; i < unit->length; i++) {
-        ExternalDeclaration *item = &((ExternalDeclaration *)unit->data)[i];
-        Error error;
+    error = vector_init(&module->IRFunctions, sizeof(IRFunction));
+    if (error != ERROR_OK) {
+        vector_destroy(&module->IRFunctions);
+        return error;
+    }
 
-        if (item->kind == EXTERNAL_DECLARATION_FUNCTION_DEFINITION) {
-            error = lower_function_definition(&item->data.function_definition, module);
-        } else if (item->kind == EXTERNAL_DECLARATION_DECLARATION) {
-            error = lower_declaration(&item->data.declaration, &module->IRDeclarations);
+    // init context
+    LoweringContext ctx = {
+        .module = module,
+        .function = nullptr,
+        .block = nullptr,
+        .next_temp = 0
+    };
+
+    error = vector_init(&ctx.symbol_stack, sizeof(SymbolFrame));
+    if (error != ERROR_OK) {
+            destroy_module(module);
+        return error;
+    }
+
+    {
+        // push global symbol frame
+        SymbolFrame frame = {};
+        error = vector_init(&frame.symbols, sizeof(IRSymbol));
+        if (error != ERROR_OK) {
+            destroy_module(module);
+            vector_destroy(&ctx.symbol_stack);
         }
 
-        if (error != ERROR_OK) return error;
+        error = vector_push(&ctx.symbol_stack, &frame);
+        if (error != ERROR_OK) {
+            destroy_module(module);
+            vector_destroy(&ctx.symbol_stack);
+        }
+    }
+
+    for (size_t i = 0; i < unit->length; i++) {
+        const ExternalDeclaration *item = &((ExternalDeclaration *)unit->data)[i];
+
+        if (item->kind == EXTERNAL_DECLARATION_FUNCTION_DEFINITION) {
+            error = lower_function_definition(&ctx, &item->data.function_definition, module);
+
+            ctx.block = nullptr;
+            ctx.function = nullptr;
+            ctx.next_temp = 0;
+        } else if (item->kind == EXTERNAL_DECLARATION_DECLARATION) {
+            error = lower_declaration(&ctx, &item->data.declaration, &module->IRDeclarations);
+        }
+
+        if (error != ERROR_OK) {
+            destroy_module(module);
+            return error;
+        }
     }
 
     return ERROR_OK;
