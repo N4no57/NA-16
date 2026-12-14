@@ -34,7 +34,8 @@ int main(void) {
 
     vector_init(&unit, sizeof(ExternalDeclaration));
 
-    if ((code = parse_translation_unit(&parser, &unit)) != ERROR_OK) return (int)code;
+    code = parse_translation_unit(&parser, &unit);
+    if (code != ERROR_OK) return (int)code;
 
     // SemanticContext semantic_context = {
     //     .target = target_na16(),
