@@ -3,14 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "target/target.h"
-#include "backend/na16_codegen.h"
-#include "ir/ir.h"
 #include "lexer/lexer.h"
 #include "parser/parser.h"
 #include "parser/token_stream.h"
 #include "preprocessor/preprocessor.h"
 #include "semantic_analyser/analyser.h"
+#include "ir/ir.h"
+#include "ir/irPrinter.h"
+#include "target/target.h"
+#include "backend/na16_codegen.h"
 
 int main(void) {
     Error code;
@@ -44,22 +45,19 @@ int main(void) {
 
     IRModule module;
     code = lower_ast(&unit, &module);
+    if (code != ERROR_OK) return (int)code;
 
     {
         FILE *f = fopen("test.ir", "w");
-
-        // for (IRModule) {
-        //
-        // }
-
+        code = emit_ir(f, &module);
+        if (code != ERROR_OK) return (int)code;
         fclose(f);
-
     }
 
     {
-        FILE *output = fopen("a.asm", "w");
-        na16_emit_module(output, &module, target_na16());
-        fclose(output);
+        // FILE *output = fopen("a.asm", "w");
+        // na16_emit_module(output, &module, target_na16());
+        // fclose(output);
     }
 
     translation_unit_destroy(&unit);
