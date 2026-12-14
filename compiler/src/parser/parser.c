@@ -914,6 +914,8 @@ Error parse_compound_statement(Parser *p, Statement *result) {
         return code;
     }
 
+    result->kind = STATEMENT_COMPOUND;
+
     vector_init(&result->data.compound_statement.items, sizeof(BlockItem));
 
     while (parser_peek(p, 0)->kind != C_TOKEN_RIGHT_BRACE &&
