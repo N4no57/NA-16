@@ -191,6 +191,16 @@ static BinaryOperatorInfo get_infix_info(const CTokenKind operator) {
             info.left_bp = info.right_bp = BP_COMMA;
             info.right_bp++;
             break;
+        case C_TOKEN_MULTIPLY_ASSIGN:
+        case C_TOKEN_DIVIDE_ASSIGN:
+        case C_TOKEN_REMAINDER_ASSIGN:
+        case C_TOKEN_ADD_ASSIGN:
+        case C_TOKEN_SUBTRACT_ASSIGN:
+        case C_TOKEN_SHIFT_LEFT_ASSIGN:
+        case C_TOKEN_SHIFT_RIGHT_ASSIGN:
+        case C_TOKEN_AND_ASSIGN:
+        case C_TOKEN_XOR_ASSIGN:
+        case C_TOKEN_OR_ASSIGN:
         case C_TOKEN_ASSIGN:
             info.left_bp = info.right_bp = BP_ASSIGNMENT;
             break;
