@@ -197,26 +197,17 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement);
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement);
 static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration);
 
-static Error lower_lvalue(LoweringContext *ctx, const Expr *expression, IRValue *address) {
+static Error lower_lvalue(
+    LoweringContext *ctx,
+    const Expr *expression,
+    IRValue *address
+) {
     switch (expression->kind) {
-        case EXPR_IDENTIFIER:
-            return lower_identifier_address(ctx, expression, address);
-
-        case EXPR_UNARY:
-            return lower_unary_lvalue(ctx, expression, address);
-
-        case EXPR_SUBSCRIPT:
-            return lower_subscript_address(ctx, expression, address);
-
-        case EXPR_MEMBER:
-            return lower_member_address(ctx, expression, address);
-
-        case EXPR_COMPOUND_LITERAL: // TODO what the fuck is this?
-            return lower_compound_literal_address(ctx, expression, address);
-
-        case EXPR_:
-            return lower_lvalue(ctx, expression->paren.expression, address);
-
+        case EXPR_IDENTIFIER: // TODO lower identifier address;
+        case EXPR_UNARY: // TODO lower unary dereference
+        case EXPR_SUBSCRIPT: // TODO lower subscript address
+        case EXPR_MEMBER: // TODO lower member address
+            return ERROR_NOT_IMPLEMENTED;
         default:
             return ERROR_INTERNAL;
     }
