@@ -104,42 +104,42 @@ static Error emit_instruction(FILE *output, const IRInstruction *inst) {
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n\t\te");
+            fprintf(output, "\te");
         } return ERROR_OK;
         case IR_INSTRUCTION_NOT_EQUAL: {
             fprintf(output, "\n\t\tcmp ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n\t\tne");
+            fprintf(output, "\tne");
         } return ERROR_OK;
         case IR_INSTRUCTION_LESS_THAN: {
             fprintf(output, "\n\t\tcmp ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n\t\tlt");
+            fprintf(output, "\tlt");
         } return ERROR_OK;
         case IR_INSTRUCTION_LESS_EQUAL: {
             fprintf(output, "\n\t\tcmp ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n\t\tlte");
+            fprintf(output, "\tlte");
         } return ERROR_OK;
         case IR_INSTRUCTION_GREATER_THAN: {
             fprintf(output, "\n\t\tcmp ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n\t\tgt");
+            fprintf(output, "\tgt");
         } return ERROR_OK;
         case IR_INSTRUCTION_GREATER_EQUAL: {
             fprintf(output, "\n\t\tcmp ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n\t\tgte");
+            fprintf(output, "\tgte");
         } return ERROR_OK;
         case IR_INSTRUCTION_CAST:
             break;

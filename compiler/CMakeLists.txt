@@ -18,6 +18,8 @@ add_executable(Compiler src/main.c
         src/ir/ir.c src/ir/ir.h
         src/backend/na16_codegen.c src/backend/na16_codegen.h
         src/preprocessor/macro.c src/preprocessor/macro.h
+        src/ir/irPrinter.c
+        src/ir/irPrinter.h
 )
 
 target_link_libraries(Compiler
