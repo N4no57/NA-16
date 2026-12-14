@@ -554,6 +554,13 @@ static Error lower_compound_statement(LoweringContext *ctx, const Statement *sta
     return ERROR_OK;
 }
 
+static Error lower_function_parameters(LoweringContext *ctx, FunctionDefinition *function) {
+    for (size_t i = 0; i < function->declarator.function.parameter_count; i++) {
+        ParameterDeclaration *param = &function->declarator.function.parameters[i];
+
+    }
+}
+
 static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition *function, IRModule *module) {
     Declarator *func_name;
     get_var_name(&function->declarator, &func_name);
@@ -576,6 +583,10 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
     };
 
     if (!func.name) return ERROR_ALLOCATION_FAILED;
+
+    if (function->declarator.function.parameter_count != 0) {
+        lower_function_parameters(ctx, function);
+    }
 
     Error code = vector_init(&func.blocks, sizeof(IRBasicBlock));
     if (code != ERROR_OK) {
