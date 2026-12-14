@@ -197,13 +197,14 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement);
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement);
 static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration);
 
-static Error lower_lvalue(
-    LoweringContext *ctx,
-    const Expr *expression,
-    IRValue *address
-) {
+static Error lower_lvalue(LoweringContext *ctx, const Expr *expression, IRValue *address) {
     switch (expression->kind) {
-        case EXPR_IDENTIFIER: // TODO lower identifier address;
+        case EXPR_IDENTIFIER: {
+            IRSymbol *symbol;
+            getSymbol(ctx, expression->identifier.name.data.string_or_character.str, &symbol);
+
+            *address = symbol->value;
+        } return ERROR_OK;
         case EXPR_UNARY: // TODO lower unary dereference
         case EXPR_SUBSCRIPT: // TODO lower subscript address
         case EXPR_MEMBER: // TODO lower member address
@@ -278,6 +279,11 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
             IRValue rhs;
             lower_lvalue(ctx, expression->binary.left, &lhs);
             lower_expression(ctx, expression->binary.right, &rhs);
+
+            if (expression->binary.op_tok.kind != C_TOKEN_ASSIGN) {
+                // TODO special handling of *=, /=, %=, -=, +=, <<=, >>=, &=, ^=, |=
+
+            }
 
             IRInstruction instruction = {
                 .kind = IR_INSTRUCTION_STORE,
