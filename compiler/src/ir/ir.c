@@ -105,6 +105,19 @@ static constexpr IRInstructionKind op_to_instruction[] = {
     [OP_CAST] = IR_INSTRUCTION_CAST
 };
 
+static constexpr IRInstructionKind tok_to_assign[] = {
+    [C_TOKEN_MULTIPLY_ASSIGN] = IR_INSTRUCTION_MULTIPLY,
+    [C_TOKEN_DIVIDE_ASSIGN] = IR_INSTRUCTION_DIVIDE,
+    [C_TOKEN_REMAINDER_ASSIGN] = IR_INSTRUCTION_MODULO,
+    [C_TOKEN_ADD_ASSIGN] = IR_INSTRUCTION_ADD,
+    [C_TOKEN_SUBTRACT_ASSIGN] = IR_INSTRUCTION_SUBTRACT,
+    [C_TOKEN_SHIFT_LEFT_ASSIGN] = IR_INSTRUCTION_SHIFT_LEFT,
+    [C_TOKEN_SHIFT_RIGHT_ASSIGN] = IR_INSTRUCTION_SHIFT_RIGHT,
+    [C_TOKEN_AND_ASSIGN] = IR_INSTRUCTION_BITWISE_AND,
+    [C_TOKEN_XOR_ASSIGN] = IR_INSTRUCTION_BITWISE_XOR,
+    [C_TOKEN_OR_ASSIGN] = IR_INSTRUCTION_BITWISE_OR,
+};
+
 static Error destroy_block(IRBasicBlock *block) {
     return vector_destroy(&block->instructions);
 }
@@ -193,6 +206,7 @@ static CTypeKind intsuf_to_ctype(IntegerSuffix suffix) {
 ///
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRValue *result);
 static Error lower_statement(LoweringContext *ctx, const Statement *statement);
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement);
 static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration);
@@ -212,6 +226,60 @@ static Error lower_lvalue(LoweringContext *ctx, const Expr *expression, IRValue 
         default:
             return ERROR_INTERNAL;
     }
+}
+
+static Error lower_assign(LoweringContext *ctx, const Expr *expression, IRValue *result) {
+    IRValue lhs;
+    IRValue rhs;
+    lower_lvalue(ctx, expression->binary.left, &lhs);
+    lower_expression(ctx, expression->binary.right, &rhs);
+
+    if (expression->binary.op_tok.kind != C_TOKEN_ASSIGN) {
+        // TODO special handling of *=, /=, %=, -=, +=, <<=, >>=, &=, ^=, |=
+        IRInstruction instruction = {
+            .kind = IR_INSTRUCTION_LOAD,
+            // .source_span = ,
+            .data.load_instruction = {
+                .address = lhs,
+                .result = {
+                    .kind = IR_VALUE_TEMPORARY,
+                    .data.temporary = get_temp(ctx)
+                }
+            }
+        };
+
+        IRValue loaded_var = instruction.data.load_instruction.result;
+        IRInstructionKind kind = tok_to_assign[expression->binary.op_tok.kind];
+        vector_push(&ctx->block->instructions, &instruction);
+        instruction = (IRInstruction){
+            .kind = kind,
+            // .source_span = ,
+            .data.binary_instruction = {
+                .lhs = loaded_var,
+                .rhs = rhs,
+                .result =  {
+                    .kind = IR_VALUE_TEMPORARY,
+                    .data.temporary = get_temp(ctx)
+                }
+            }
+        };
+
+        vector_push(&ctx->block->instructions, &instruction);
+        rhs = instruction.data.binary_instruction.result;
+    }
+
+    IRInstruction instruction = {
+        .kind = IR_INSTRUCTION_STORE,
+        // .source_span = ,
+        .data.store_instruction = {
+            .address = lhs,
+            .value = rhs
+        }
+    };
+
+    vector_push(&ctx->block->instructions, &instruction);
+    *result = lhs;
+    return ERROR_OK;
 }
 
 static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRValue *result) {
@@ -275,27 +343,7 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
         case EXPR_SUBSCRIPT:
         case EXPR_MEMBER:
         case EXPR_ASSIGN: {
-            IRValue lhs;
-            IRValue rhs;
-            lower_lvalue(ctx, expression->binary.left, &lhs);
-            lower_expression(ctx, expression->binary.right, &rhs);
-
-            if (expression->binary.op_tok.kind != C_TOKEN_ASSIGN) {
-                // TODO special handling of *=, /=, %=, -=, +=, <<=, >>=, &=, ^=, |=
-
-            }
-
-            IRInstruction instruction = {
-                .kind = IR_INSTRUCTION_STORE,
-                // .source_span = ,
-                .data.store_instruction = {
-                    .address = lhs,
-                    .value = rhs
-                }
-            };
-
-            vector_push(&ctx->block->instructions, &instruction);
-            *result = lhs;
+            lower_assign(ctx, expression, result);
         } return ERROR_OK;
         case EXPR_CONDITIONAL:
         case EXPR_CAST:
