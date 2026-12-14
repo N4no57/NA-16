@@ -1358,14 +1358,15 @@ Error parse_declarator_suffix(Parser *p, Declarator **result) {
             if (code != ERROR_OK) return code;
             tok = parser_peek(p, 0);
 
+            if (tok->kind == C_TOKEN_RIGHT_PAREN) break;
+
             if (tok->kind == C_TOKEN_IDENTIFIER) {
                 code = parse_declarator(p, &parameter.declarator);
                 if (code != ERROR_OK) return code;
             } else {
                 // TODO handle abstract declarators
+                return ERROR_NOT_IMPLEMENTED;
             }
-
-            if (tok->kind == C_TOKEN_RIGHT_PAREN) break;
 
             code = vector_push(&parameters, &parameter);
             if (code != ERROR_OK) return code;
