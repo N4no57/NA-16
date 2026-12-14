@@ -172,15 +172,16 @@ static Error emit_basic_block(FILE *output, const IRBasicBlock *block) {
 
 static Error emit_function(FILE *output, const IRFunction *function) {
     if (output == nullptr || function == nullptr) return ERROR_NULL_POINTER;
-    fprintf(output, "%s:", function->name);
+    fprintf(output, "function %s() {", function->name);
 
     for (size_t i = 0; i < function->blocks.length; i++) {
         const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
-        fprintf(output, "\n\t.L%d:", block->id);
+        fprintf(output, "\n\t.%s_L%d:", function->name, block->id);
 
         const Error code = emit_basic_block(output, block);
         if (code != ERROR_OK) return code;
     }
+    fprintf(output, "}\n");
 
     return ERROR_OK;
 }
