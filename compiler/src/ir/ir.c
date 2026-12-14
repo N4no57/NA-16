@@ -492,6 +492,16 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
 
     switch (statement->kind) {
         case STATEMENT_COMPOUND: {
+            // this is a new scope so push a new symbol frame
+            {
+                SymbolFrame frame = {0};
+                code = vector_init(&frame.symbols, sizeof(IRSymbol));
+                if (code != ERROR_OK) return code; // TODO cleanup
+
+                code = vector_push(&ctx->symbol_stack, &frame);
+                if (code != ERROR_OK) return code; // TODO cleanup
+            }
+
             code = lower_compound_statement(ctx, statement);
             if (code != ERROR_OK) return code;
         } break;
@@ -522,15 +532,6 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement) {
     const Vector *stmts = &statement->data.compound_statement.items;
 
-    // this is a new scope so push a new symbol frame
-    {
-        SymbolFrame frame = {0};
-        Error code = vector_init(&frame.symbols, sizeof(IRSymbol));
-        if (code != ERROR_OK) return code; // TODO cleanup
-
-        code = vector_push(&ctx->symbol_stack, &frame);
-        if (code != ERROR_OK) return code; // TODO cleanup
-    }
 
     for (size_t i = 0; i < stmts->length; i++) {
         const BlockItem *item = &((BlockItem *)stmts->data)[i];
@@ -554,11 +555,56 @@ static Error lower_compound_statement(LoweringContext *ctx, const Statement *sta
     return ERROR_OK;
 }
 
-static Error lower_function_parameters(LoweringContext *ctx, FunctionDefinition *function) {
+static Error lower_function_parameters(LoweringContext *ctx, FunctionDefinition *function, IRFunction *func) {
     for (size_t i = 0; i < function->declarator.function.parameter_count; i++) {
         ParameterDeclaration *param = &function->declarator.function.parameters[i];
+        const CType *type = ctype_builtin(specifier_to_ctype(param->specifiers));
 
+        Declarator *name;
+        get_var_name(param->declarator, &name);
+
+        IRSymbol symbol = {
+            .name = name->identifier,
+            .type = type,
+            .storage_class = param->specifiers.storage_class,
+            .value = {
+                .kind = IR_VALUE_TEMPORARY,
+                .data.temporary = get_temp(ctx)
+            }
+        };
+
+        IRDeclaration dec = {
+            .name = strdup(name->identifier.data.string_or_character.str),
+            .value = symbol.value
+        };
+        vector_push(&func->parameters, &dec);
+
+        // allocate into local space
+        symbol.value.data.temporary = get_temp(ctx);
+
+        IRInstruction instruction = {
+            .kind = IR_INSTRUCTION_ALLOCATE,
+            .data.allocate_instruction = {
+                .type = symbol.type,
+                .address = symbol.value
+            }
+        };
+        vector_push(&ctx->block->instructions, &instruction);
+
+        instruction = (IRInstruction){
+            .kind = IR_INSTRUCTION_STORE,
+            .data.store_instruction = {
+                .address = symbol.value,
+                .value = dec.value
+            }
+        };
+        vector_push(&ctx->block->instructions, &instruction);
+
+        SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[ctx->symbol_stack.length - 1];
+        vector_push(&frame->symbols, &symbol);
     }
+
+    return ERROR_OK;
 }
 
 static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition *function, IRModule *module) {
@@ -584,11 +630,13 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
 
     if (!func.name) return ERROR_ALLOCATION_FAILED;
 
-    if (function->declarator.function.parameter_count != 0) {
-        lower_function_parameters(ctx, function);
+    Error code = vector_init(&func.blocks, sizeof(IRBasicBlock));
+    if (code != ERROR_OK) {
+        free(func.name);
+        return code;
     }
 
-    Error code = vector_init(&func.blocks, sizeof(IRBasicBlock));
+    code = vector_init(&func.parameters, sizeof(IRDeclaration));
     if (code != ERROR_OK) {
         free(func.name);
         return code;
@@ -628,6 +676,21 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
 
     ctx->function = &func;
     ctx->block = entry_block;
+
+    // this is a new scope so push a new symbol frame
+    {
+        SymbolFrame frame = {0};
+        code = vector_init(&frame.symbols, sizeof(IRSymbol));
+        if (code != ERROR_OK) return code; // TODO cleanup
+
+        code = vector_push(&ctx->symbol_stack, &frame);
+        if (code != ERROR_OK) return code; // TODO cleanup
+    }
+
+    // take care of parameters
+    if (function->declarator.function.parameter_count != 0) {
+        lower_function_parameters(ctx, function, &func);
+    }
 
     code = lower_compound_statement(ctx, function->body);
 
