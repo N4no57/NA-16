@@ -339,9 +339,12 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
             vector_push(&ctx->block->instructions, &instruction);
             *result = instruction.data.binary_instruction.result;
         } return ERROR_OK;
-        case EXPR_CALL:
+        case EXPR_CALL: {
+
+        } return ERROR_NOT_IMPLEMENTED;
         case EXPR_SUBSCRIPT:
         case EXPR_MEMBER:
+            return ERROR_NOT_IMPLEMENTED;
         case EXPR_ASSIGN: {
             lower_assign(ctx, expression, result);
         } return ERROR_OK;
