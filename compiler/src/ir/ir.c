@@ -774,8 +774,13 @@ static Error lower_declaration(LoweringContext *ctx, const Declaration *declarat
         instruction.data.allocate_instruction.address.data.temporary = get_temp(ctx);
         symbol.value = instruction.data.allocate_instruction.address;
 
-        Error code = vector_push(&ctx->block->instructions, &instruction);
-        // TODO error check
+        if (!ctx->block) { // global scope
+            Error code = vector_push(&ctx->module->IRDeclarations, &instruction);
+            // TODO error check
+        } else {
+            Error code = vector_push(&ctx->block->instructions, &instruction);
+            // TODO error check
+        }
 
         if (init_declarator->initializer) {
             IRValue address = symbol.value;
