@@ -158,6 +158,7 @@ typedef struct IRBasicBlock {
 typedef struct IRFunction {
     char *name;
     SourceSpan source_span;
+    Vector parameters; // IRDeclarations
 
     const CType *return_type;
 
