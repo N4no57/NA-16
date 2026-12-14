@@ -464,16 +464,17 @@ Expr *parse_expression(Parser *p, int min_bp) {
                     return nullptr; // TODO error
                 }
 
-                if (parser_expected(p, C_TOKEN_COMMA, nullptr)) {
-                    vector_destroy(&arg_list);
+                if (vector_push(&arg_list, &arg) != ERROR_OK) {
                     expression_destroy(lhs);
+                    expression_destroy(arg);
                     return nullptr; // TODO error
                 }
 
                 if (parser_peek(p, 0)->kind == C_TOKEN_RIGHT_PAREN) break;
-                if (vector_push(&arg_list, &arg) != ERROR_OK) {
+
+                if (parser_expected(p, C_TOKEN_COMMA, nullptr)) {
+                    vector_destroy(&arg_list);
                     expression_destroy(lhs);
-                    expression_destroy(arg);
                     return nullptr; // TODO error
                 }
             }
