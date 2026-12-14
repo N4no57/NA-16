@@ -1,5 +1,7 @@
 #include "na16_codegen.h"
 
+// TODO this shi sum weird ass hybrid of IR and this target or what not
+
 static bool emit_return(FILE *output, const IRInstruction *inst) {
     if (!inst->data.return_instruction.has_value) {
         fprintf(output, "\t\tret\n");
@@ -184,7 +186,7 @@ static bool emit_instruction(FILE *output, const IRInstruction *inst) {
     return false;
 }
 
-static bool emit_basic_block(FILE *output, const IRFunction *function, const IRBasicBlock *block) {
+static bool emit_basic_block(FILE *output, const IRBasicBlock *block) {
     for (size_t i = 0; i < block->instructions.length; i++) {
         if (!emit_instruction(output, &((IRInstruction *)block->instructions.data)[i])) return false;
     }
@@ -195,13 +197,12 @@ static bool emit_basic_block(FILE *output, const IRFunction *function, const IRB
 static bool emit_function(FILE *output, const IRFunction *function) {
     if (output == nullptr || function == nullptr) return false;
 
-    fprintf(output, ".global %s\n", function->name);
     fprintf(output, "%s:\n", function->name);
 
     for (size_t i = 0; i < function->blocks.length; i++) {
         const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
         fprintf(output, "\t.L%d:\n", block->id);
-        if (!emit_basic_block(output, function, block)) return false;
+        if (!emit_basic_block(output, block)) return false;
     }
 
     return true;
@@ -210,10 +211,19 @@ static bool emit_function(FILE *output, const IRFunction *function) {
 bool na16_emit_module(FILE *output, const IRModule *module, const TargetInfo *target) {
     if (output == nullptr || module == nullptr || target == nullptr) return false;
 
+    // TODO handle globals and static an all that shi
+
     fprintf(output, ".section text\n");
 
+    // place all globals
+    for (size_t i = 0; i < module->IRFunctions.length; i++) {
+        fprintf(output, ".global %s\n", ((IRFunction *)module->IRFunctions.data)[i].name);
+    }
+
+    putc('\n', output);
     for (size_t i = 0; i < module->IRFunctions.length; i++) {
         if (!emit_function(output, &((IRFunction *)module->IRFunctions.data)[i])) return false;
+        putc('\n', output);
     }
 
     return !ferror(output);

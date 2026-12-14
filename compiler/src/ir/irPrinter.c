@@ -1,0 +1,197 @@
+#include "irPrinter.h"
+
+static Error emit_value(FILE *output, const IRValue *value) {
+    switch (value->kind) {
+        case IR_VALUE_INTEGER_CONSTANT: {
+            fprintf(output, "%llu", value->data.integer_constant);
+        } return ERROR_OK;
+        case IR_VALUE_TEMPORARY: {
+            fprintf(output, "%%%llu", value->data.temporary);
+        } return ERROR_OK;
+    }
+
+    return ERROR_INTERNAL;
+}
+
+static Error emit_return(FILE *output, const IRInstruction *inst) {
+    if (!inst->data.return_instruction.has_value) {
+        fprintf(output, "\n\t\tret\n");
+        return ERROR_OK;
+    }
+
+    const IRValue *value = &inst->data.return_instruction.value;
+    fprintf(output, "\n\t\tret ");
+    emit_value(output, value);
+    fprintf(output, "\n");
+    return ERROR_OK;
+}
+
+static Error emit_instruction(FILE *output, const IRInstruction *inst) {
+    switch (inst->kind) {
+        case IR_INSTRUCTION_CONSTANT:
+            break;
+        case IR_INSTRUCTION_LOAD: {
+            fprintf(output, "\n\t\tload ");
+            emit_value(output, &inst->data.load_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.load_instruction.address);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_STORE: {
+            fprintf(output, "\n\t\tstore ");
+            emit_value(output, &inst->data.store_instruction.address);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.load_instruction.result);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_ALLOCATE: {
+            fprintf(output, "\n\t\talloc ");
+            emit_value(output, &inst->data.allocate_instruction.address);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_ADDRESS:
+            break;
+        case IR_INSTRUCTION_NEGATE: {
+            fprintf(output, "\n\t\tmov ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+
+            fprintf(output, "\n\t\tneg ");
+            emit_value(output, &inst->data.binary_instruction.result);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_BITWISE_NOT:
+        case IR_INSTRUCTION_LOGICAL_NOT:
+            break;
+        case IR_INSTRUCTION_ADD: {
+            fprintf(output, "\n\t\tadd ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_SUBTRACT: {
+            fprintf(output, "\n\t\tsub ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_MULTIPLY: {
+            fprintf(output, "\n\t\tmul ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_DIVIDE: {
+            fprintf(output, "\n\t\tdiv ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_MODULO:
+        case IR_INSTRUCTION_BITWISE_AND:
+        case IR_INSTRUCTION_BITWISE_OR:
+        case IR_INSTRUCTION_BITWISE_XOR:
+        case IR_INSTRUCTION_SHIFT_LEFT:
+        case IR_INSTRUCTION_SHIFT_RIGHT:
+            break;
+        case IR_INSTRUCTION_EQUAL: {
+            fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+            fprintf(output, "\n\t\te");
+        } return ERROR_OK;
+        case IR_INSTRUCTION_NOT_EQUAL: {
+            fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+            fprintf(output, "\n\t\tne");
+        } return ERROR_OK;
+        case IR_INSTRUCTION_LESS_THAN: {
+            fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+            fprintf(output, "\n\t\tlt");
+        } return ERROR_OK;
+        case IR_INSTRUCTION_LESS_EQUAL: {
+            fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+            fprintf(output, "\n\t\tlte");
+        } return ERROR_OK;
+        case IR_INSTRUCTION_GREATER_THAN: {
+            fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+            fprintf(output, "\n\t\tgt");
+        } return ERROR_OK;
+        case IR_INSTRUCTION_GREATER_EQUAL: {
+            fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.lhs);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.binary_instruction.rhs);
+            fprintf(output, "\n\t\tgte");
+        } return ERROR_OK;
+        case IR_INSTRUCTION_CAST:
+            break;
+        case IR_INSTRUCTION_JUMP: {
+            fprintf(output, "\n\t\tjmp ");
+            fprintf(output, ".L%d", inst->data.jump_instruction.target);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_BRANCH: {
+            fprintf(output, "\n\t\tj ");
+            // emit_value(output, &inst->data.branch_instruction.condition);
+            fprintf(output, ".L%d", inst->data.branch_instruction.false_target);
+        } return ERROR_OK;
+        case IR_INSTRUCTION_CALL:
+            break;
+        case IR_INSTRUCTION_RETURN:
+            return emit_return(output, inst);
+    }
+
+    return ERROR_INTERNAL;
+}
+
+static Error emit_basic_block(FILE *output, const IRBasicBlock *block) {
+    for (size_t i = 0; i < block->instructions.length; i++) {
+        const Error code = emit_instruction(output, &((IRInstruction *)block->instructions.data)[i]);
+        if (code != ERROR_OK) return code;
+    }
+
+    return ERROR_OK;
+}
+
+static Error emit_function(FILE *output, const IRFunction *function) {
+    if (output == nullptr || function == nullptr) return ERROR_NULL_POINTER;
+    fprintf(output, "%s:", function->name);
+
+    for (size_t i = 0; i < function->blocks.length; i++) {
+        const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
+        fprintf(output, "\n\t.L%d:", block->id);
+
+        const Error code = emit_basic_block(output, block);
+        if (code != ERROR_OK) return code;
+    }
+
+    return ERROR_OK;
+}
+
+
+Error emit_ir(FILE *output, const IRModule *module) {
+    for (size_t i = 0; i < module->IRFunctions.length; i++) {
+        const Error code = emit_function(output, &((IRFunction *)module->IRFunctions.data)[i]);
+        if (code != ERROR_OK) return code;
+        putc('\n', output);
+    }
+
+    return ERROR_OK;
+}
