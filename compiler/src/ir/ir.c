@@ -520,6 +520,13 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
     return ERROR_INTERNAL;
 }
 
+static Error lower_iteration_statement(LoweringContext *ctx, const IterationStatement *statement) {
+    if (statement->kind == ITERATION_WHILE) {
+        // TODO
+        return ERROR_NOT_IMPLEMENTED;
+    }
+}
+
 static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
     Error code;
 
@@ -553,8 +560,10 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
             code = lower_selection_statement(ctx, &statement->data.selection_statement);
             if (code != ERROR_OK) return code;
         } break;
-        case STATEMENT_ITERATION: // TODO
-            return ERROR_NOT_IMPLEMENTED;
+        case STATEMENT_ITERATION: {
+            code = lower_iteration_statement(ctx, &statement->data.iteration_statement);
+            if (code != ERROR_OK) return code;
+        } break;
         default:
             return ERROR_INTERNAL;
     }
@@ -732,7 +741,7 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
         return code;
     }
 
-    if (!entry_block->terminated) {
+    if (!ctx->block->terminated) {
         /*
          * TODO:
          * - Implicit return for void functions.
