@@ -91,13 +91,14 @@ static constexpr IRInstructionKind invert_cond[] = {
     [IR_INSTRUCTION_EQUAL] = IR_INSTRUCTION_NOT_EQUAL
 };
 
+// magic numbers are for instructions that require more than one instruction
 static constexpr IRInstructionKind op_to_instruction[] = {
-    [OP_PREFIX_INCREMENT] = 0x404,
-    [OP_PREFIX_DECREMENT] = 0x404,
-    [OP_POSTFIX_INCREMENT] = 0x404,
-    [OP_POSTFIX_DECREMENT] = 0x404,
+    [OP_PREFIX_INCREMENT] = 0x100,
+    [OP_PREFIX_DECREMENT] = 0x105,
+    [OP_POSTFIX_INCREMENT] = 0x110,
+    [OP_POSTFIX_DECREMENT] = 0x115,
     [OP_AMPERSAND] = IR_INSTRUCTION_ADDRESS,
-    [OP_ASTERISK] = 0x404,
+    [OP_ASTERISK] = 0x120, // TODO later
     [OP_PLUS] = 0x404,
     [OP_MINUS] = IR_INSTRUCTION_NEGATE,
     [OP_BITWISE_NOT] = IR_INSTRUCTION_BITWISE_NOT,
@@ -282,7 +283,56 @@ static Error lower_assign(LoweringContext *ctx, const Expr *expression, IRValue 
     return ERROR_OK;
 }
 
+static Error lower_unary(LoweringContext *ctx, const Expr *expression, IRValue *result) {
+    IRInstruction instruction = {0};
+    instruction.kind = op_to_instruction[expression->unary.op];
+
+    lower_expression(ctx, expression->unary.operand, &instruction.data.binary_instruction.lhs);
+
+    instruction.data.binary_instruction.result = (IRValue){
+        .kind = IR_VALUE_TEMPORARY,
+        .data.temporary = get_temp(ctx)
+    };
+
+    if (instruction.kind == 0x100) { // ++x
+        instruction.kind = IR_INSTRUCTION_ADD;
+        instruction.data.binary_instruction.rhs = (IRValue){
+            .kind = IR_VALUE_INTEGER_CONSTANT, // TODO
+            .type = ctype_builtin(CTYPE_INT),
+            .data.integer_constant = 1
+        };
+
+        vector_push(&ctx->block->instructions, &instruction);
+
+        IRValue address = instruction.data.binary_instruction.lhs;
+        IRValue value = instruction.data.binary_instruction.result;
+        instruction = (IRInstruction){
+            .kind = IR_INSTRUCTION_STORE,
+            // .source_span = ,
+            .data.store_instruction = {
+                .address = address,
+                .value = value
+            }
+        };
+
+        vector_push(&ctx->block->instructions, &instruction);
+
+        *result = instruction.data.store_instruction.value;
+    } else if (instruction.kind == 0x105) {
+        // --x
+    } else if (instruction.kind == 0x110) {
+        // x++
+    } else if (instruction.kind == 0x115) {
+        // x--
+    } else {
+        vector_push(&ctx->block->instructions, &instruction);
+        *result = instruction.data.binary_instruction.result;
+    }
+}
+
 static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRValue *result) {
+    Error code;
+
     switch (expression->kind) {
         case EXPR_CONSTANT: {
             if (expression->constant.kind != CONSTANT_INTEGER) {
@@ -326,19 +376,8 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
             *result = instruction.data.binary_instruction.result;
         } return ERROR_OK;
         case EXPR_UNARY: {
-            IRInstruction instruction = {0};
-            instruction.kind = op_to_instruction[expression->unary.op];
-
-            lower_expression(ctx, expression->unary.operand, &instruction.data.binary_instruction.lhs);
-
-            instruction.data.binary_instruction.result = (IRValue){
-                .kind = IR_VALUE_TEMPORARY,
-                .data.temporary = get_temp(ctx)
-            };
-
-            vector_push(&ctx->block->instructions, &instruction);
-            *result = instruction.data.binary_instruction.result;
-        } return ERROR_OK;
+            code = lower_unary(ctx, expression, result);
+        } return code;
         case EXPR_CALL: {
             IRSymbol *func_sym;
             getSymbol(ctx, expression->function_call.name->identifier.name.data.string_or_character.str, &func_sym);
@@ -525,6 +564,8 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
         // TODO
         return ERROR_NOT_IMPLEMENTED;
     }
+
+    return ERROR_NOT_IMPLEMENTED;
 }
 
 static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
