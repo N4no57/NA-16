@@ -208,7 +208,7 @@ static CTypeKind intsuf_to_ctype(IntegerSuffix suffix) {
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRValue *result);
-static Error lower_statement(LoweringContext *ctx, const Statement *statement);
+static Error lower_statement(LoweringContext *ctx, const Statement *statement, bool extend_frame);
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement);
 static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration);
 
@@ -523,7 +523,7 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
             vector_push(&ctx->function->blocks, &true_block);
 
             ctx->block = (IRBasicBlock *)ctx->function->blocks.data + true_block.id;
-            lower_statement(ctx, statement->if_stmt.then_branch);
+            lower_statement(ctx, statement->if_stmt.then_branch, false);
 
             if (!ctx->block->terminated) {
                 // the true block is the block that gets executed if the condition is true ya?
@@ -542,7 +542,7 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
                 vector_push(&ctx->function->blocks, &else_block);
 
                 ctx->block = (IRBasicBlock *)ctx->function->blocks.data + else_block.id;
-                lower_statement(ctx, statement->if_stmt.else_branch);
+                lower_statement(ctx, statement->if_stmt.else_branch, false);
 
                 false_ID = else_block.id;
             }
@@ -599,21 +599,54 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
 }
 
 static Error lower_iteration_statement(LoweringContext *ctx, const IterationStatement *statement) {
+    Error code;
+
     if (statement->kind == ITERATION_WHILE) {
         // TODO
         return ERROR_NOT_IMPLEMENTED;
     }
 
-    return ERROR_NOT_IMPLEMENTED;
+    // for loop
+    // create new symbol frame
+    {
+        SymbolFrame frame = {0};
+        code = vector_init(&frame.symbols, sizeof(IRSymbol));
+        if (code != ERROR_OK) return code; // TODO cleanup
+
+        code = vector_push(&ctx->symbol_stack, &frame);
+        if (code != ERROR_OK) return code; // TODO cleanup
+    }
+
+    // handle for loop cond pieces
+    if (statement->for_loop.expr1.declaration) {
+        if (statement->for_loop.declaration) {
+
+        } else {
+
+        }
+    }
+
+    if (statement->for_loop.expr2) {
+
+    }
+
+    if (statement->for_loop.expr3) {
+
+    }
+
+    code = lower_statement(ctx, statement->for_loop.body, true);
+    if (code != ERROR_OK) return code;
+
+    return ERROR_OK;
 }
 
-static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
+static Error lower_statement(LoweringContext *ctx, const Statement *statement, const bool extend_frame) {
     Error code;
 
     switch (statement->kind) {
         case STATEMENT_COMPOUND: {
             // this is a new scope so push a new symbol frame
-            {
+            if (!extend_frame) {
                 SymbolFrame frame = {0};
                 code = vector_init(&frame.symbols, sizeof(IRSymbol));
                 if (code != ERROR_OK) return code; // TODO cleanup
@@ -623,27 +656,22 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
             }
 
             code = lower_compound_statement(ctx, statement);
-            if (code != ERROR_OK) return code;
-        } break;
+        } return code;
         case STATEMENT_JUMP: {
             code = lower_jump_statement(ctx, &statement->data.jump_statement);
-            if (code != ERROR_OK) return code;
-        } break;
+        } return code;
         case STATEMENT_LABELED: // TODO
             return ERROR_NOT_IMPLEMENTED;
         case STATEMENT_EXPRESSION: {
             IRValue discard;
             code = lower_expression(ctx, statement->data.expression_statement, &discard);
-            if (code != ERROR_OK) return code;
-        } break;
+        } return code;
         case STATEMENT_SELECTION: {
             code = lower_selection_statement(ctx, &statement->data.selection_statement);
-            if (code != ERROR_OK) return code;
-        } break;
+        } return code;
         case STATEMENT_ITERATION: {
             code = lower_iteration_statement(ctx, &statement->data.iteration_statement);
-            if (code != ERROR_OK) return code;
-        } break;
+        } return code;
         default:
             return ERROR_INTERNAL;
     }
@@ -653,25 +681,25 @@ static Error lower_statement(LoweringContext *ctx, const Statement *statement) {
 
 static Error lower_compound_statement(LoweringContext *ctx, const Statement *statement) {
     const Vector *stmts = &statement->data.compound_statement.items;
-
+    Error code;
 
     for (size_t i = 0; i < stmts->length; i++) {
         const BlockItem *item = &((BlockItem *)stmts->data)[i];
 
         switch (item->kind) {
             case BLOCK_ITEM_STATEMENT: {
-                Error code = lower_statement(ctx, &item->data.statement);
+                code = lower_statement(ctx, &item->data.statement, false);
                 if (code != ERROR_OK) return code;
             } break;
             case BLOCK_ITEM_DECLARATION: {
-                lower_declaration(ctx, &item->data.declaration);
-                // TODO failure check
+                code = lower_declaration(ctx, &item->data.declaration);
+                if (code != ERROR_OK) return code;
             } break;
         }
     }
 
     // pop the top symbol frame
-    const Error code = vector_pop(&ctx->symbol_stack, nullptr);
+    code = vector_pop(&ctx->symbol_stack, nullptr);
     if (code != ERROR_OK) return code; // TODO cleanup
 
     return ERROR_OK;
@@ -950,11 +978,13 @@ static Error lower_initializer(LoweringContext *ctx, Initializer *initializer, I
 
 static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration) {
     const CType *type = ctype_builtin(specifier_to_ctype(declaration->specifiers));
+    Error code;
 
     for (size_t i = 0; i < declaration->declarator_count; i++) {
         InitDeclarator *init_declarator = &declaration->declarators[i];
         Declarator *name;
-        get_var_name(init_declarator->declarator, &name);
+        code = get_var_name(init_declarator->declarator, &name);
+        if (code != ERROR_OK) return code;
 
         IRSymbol symbol = {
             .name = name->identifier,
@@ -971,20 +1001,22 @@ static Error lower_declaration(LoweringContext *ctx, const Declaration *declarat
         symbol.value = instruction.data.allocate_instruction.address;
 
         if (!ctx->block) { // global scope
-            Error code = vector_push(&ctx->module->IRDeclarations, &instruction);
-            // TODO error check
+            code = vector_push(&ctx->module->IRDeclarations, &instruction);
+            if (code != ERROR_OK) return code;
         } else {
-            Error code = vector_push(&ctx->block->instructions, &instruction);
-            // TODO error check
+            code = vector_push(&ctx->block->instructions, &instruction);
+            if (code != ERROR_OK) return code;
         }
 
         if (init_declarator->initializer) {
             IRValue address = symbol.value;
-            lower_initializer(ctx, init_declarator->initializer, &address);
+            code = lower_initializer(ctx, init_declarator->initializer, &address);
+            if (code != ERROR_OK) return code;
         }
 
         SymbolFrame *frame = &((SymbolFrame *)ctx->symbol_stack.data)[ctx->symbol_stack.length - 1];
-        vector_push(&frame->symbols, &symbol);
+        code = vector_push(&frame->symbols, &symbol);
+        if (code != ERROR_OK) return code;
     }
 
     return ERROR_OK;
