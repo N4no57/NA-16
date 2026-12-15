@@ -774,6 +774,7 @@ Error parse_iteration_statement(Parser *p, Statement *result) {
             code = parser_expected(p, C_TOKEN_SEMICOLON, nullptr);
             if (code != ERROR_OK) return code;
         } else if (is_declaration_specifier(parser_peek(p, 0)->kind)) {
+            iter_stmt->for_loop.expr1.declaration = malloc(sizeof(Declaration));
             code = parse_declaration_specifiers(p, &iter_stmt->for_loop.expr1.declaration->specifiers);
             if (code != ERROR_OK) return code;
 
