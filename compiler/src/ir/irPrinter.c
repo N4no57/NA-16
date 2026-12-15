@@ -234,7 +234,9 @@ Error emit_ir(FILE *output, IRModule *module) {
         const Error code = emit_function(&ctx);
         if (code != ERROR_OK) return code;
 
-        if (i != module->IRFunctions.length - 1) putc('\n', output);
+        if (i != module->IRFunctions.length - 1) {
+            fprintf(output, "\n\n");
+        }
     }
 
     return ERROR_OK;
