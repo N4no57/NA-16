@@ -6,6 +6,6 @@
 
 #include "ir.h"
 
-Error emit_ir(FILE *output, const IRModule *module);
+Error emit_ir(FILE *output, IRModule *module);
 
 #endif //NA_16_IRPRINTER_H

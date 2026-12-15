@@ -1,5 +1,13 @@
 #include "irPrinter.h"
 
+typedef struct IRctx {
+    IRModule *module;
+    IRFunction *function;
+    IRBasicBlock *block;
+
+    FILE *output;
+} IRctx;
+
 static Error emit_value(FILE *output, const IRValue *value) {
     switch (value->kind) {
         case IR_VALUE_INTEGER_CONSTANT: {
@@ -8,6 +16,9 @@ static Error emit_value(FILE *output, const IRValue *value) {
         case IR_VALUE_TEMPORARY: {
             fprintf(output, "%%%llu", value->data.temporary);
         } return ERROR_OK;
+        case IR_VALUE_LABEL: {
+            fprintf(output, "%s", value->data.label);
+        } return ERROR_OK;
     }
 
     return ERROR_INTERNAL;
@@ -15,18 +26,19 @@ static Error emit_value(FILE *output, const IRValue *value) {
 
 static Error emit_return(FILE *output, const IRInstruction *inst) {
     if (!inst->data.return_instruction.has_value) {
-        fprintf(output, "\n\t\tret\n");
+        fprintf(output, "\n\t\tret");
         return ERROR_OK;
     }
 
     const IRValue *value = &inst->data.return_instruction.value;
     fprintf(output, "\n\t\tret ");
     emit_value(output, value);
-    fprintf(output, "\n");
     return ERROR_OK;
 }
 
-static Error emit_instruction(FILE *output, const IRInstruction *inst) {
+static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
+    FILE *output = ctx->output;
+
     switch (inst->kind) {
         case IR_INSTRUCTION_CONSTANT:
             break;
@@ -145,15 +157,26 @@ static Error emit_instruction(FILE *output, const IRInstruction *inst) {
             break;
         case IR_INSTRUCTION_JUMP: {
             fprintf(output, "\n\t\tjmp ");
-            fprintf(output, ".L%d", inst->data.jump_instruction.target);
+            fprintf(output, ".%s_L%d", ctx->function->name, inst->data.jump_instruction.target);
         } return ERROR_OK;
         case IR_INSTRUCTION_BRANCH: {
             fprintf(output, "\n\t\tj ");
             // emit_value(output, &inst->data.branch_instruction.condition);
-            fprintf(output, ".L%d", inst->data.branch_instruction.false_target);
+            fprintf(output, ".%s_L%d", ctx->function->name, inst->data.branch_instruction.false_target);
         } return ERROR_OK;
-        case IR_INSTRUCTION_CALL:
-            break;
+        case IR_INSTRUCTION_CALL: {
+            fprintf(output, "\n\t\tcall ");
+            emit_value(output, &inst->data.call_instruction.callee);
+            fprintf(output, "(");
+            for (u64 i = 0; i < inst->data.call_instruction.argument_count; i++) {
+                emit_value(output, &inst->data.call_instruction.arguments[i]);
+                if (i != inst->data.call_instruction.argument_count - 1) {
+                    fprintf(output, ", ");
+                }
+            }
+            fprintf(output, ") -> ");
+            emit_value(output, &inst->data.call_instruction.result);
+        } return ERROR_OK;
         case IR_INSTRUCTION_RETURN:
             return emit_return(output, inst);
     }
@@ -161,17 +184,22 @@ static Error emit_instruction(FILE *output, const IRInstruction *inst) {
     return ERROR_INTERNAL;
 }
 
-static Error emit_basic_block(FILE *output, const IRBasicBlock *block) {
+static Error emit_basic_block(IRctx *ctx) {
+    const IRBasicBlock *block = ctx->block;
+
     for (size_t i = 0; i < block->instructions.length; i++) {
-        const Error code = emit_instruction(output, &((IRInstruction *)block->instructions.data)[i]);
+        const Error code = emit_instruction(ctx, &((IRInstruction *)block->instructions.data)[i]);
         if (code != ERROR_OK) return code;
     }
 
     return ERROR_OK;
 }
 
-static Error emit_function(FILE *output, const IRFunction *function) {
-    if (output == nullptr || function == nullptr) return ERROR_NULL_POINTER;
+static Error emit_function(IRctx *ctx) {
+    if (ctx == nullptr || ctx->function == nullptr) return ERROR_NULL_POINTER;
+    FILE *output = ctx->output;
+    const IRFunction *function = ctx->function;
+
     fprintf(output, "function %s(", function->name);
     for (size_t i = 0; i < function->parameters.length; i++) {
         emit_value(output, &((IRDeclaration *)function->parameters.data)[i].value);
@@ -180,23 +208,33 @@ static Error emit_function(FILE *output, const IRFunction *function) {
     fprintf(output, ") {");
 
     for (size_t i = 0; i < function->blocks.length; i++) {
-        const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
+        IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
         fprintf(output, "\n\t.%s_L%d:", function->name, block->id);
 
-        const Error code = emit_basic_block(output, block);
+        ctx->block = block;
+        const Error code = emit_basic_block(ctx);
         if (code != ERROR_OK) return code;
     }
-    fprintf(output, "}\n");
+    fprintf(output, "\n}");
 
     return ERROR_OK;
 }
 
 
-Error emit_ir(FILE *output, const IRModule *module) {
+Error emit_ir(FILE *output, IRModule *module) {
+    IRctx ctx = {
+        .module = module,
+        .function = nullptr,
+        .block = nullptr,
+        .output = output
+    };
+
     for (size_t i = 0; i < module->IRFunctions.length; i++) {
-        const Error code = emit_function(output, &((IRFunction *)module->IRFunctions.data)[i]);
+        ctx.function = &((IRFunction *)module->IRFunctions.data)[i];
+        const Error code = emit_function(&ctx);
         if (code != ERROR_OK) return code;
-        putc('\n', output);
+
+        if (i != module->IRFunctions.length - 1) putc('\n', output);
     }
 
     return ERROR_OK;
