@@ -93,10 +93,10 @@ static constexpr IRInstructionKind invert_cond[] = {
 
 // magic numbers are for instructions that require more than one instruction
 static constexpr IRInstructionKind op_to_instruction[] = {
-    [OP_PREFIX_INCREMENT] = 0x100,
-    [OP_PREFIX_DECREMENT] = 0x105,
-    [OP_POSTFIX_INCREMENT] = 0x110,
-    [OP_POSTFIX_DECREMENT] = 0x115,
+    [OP_PREFIX_INCREMENT] = IR_INSTRUCTION_ADD,
+    [OP_PREFIX_DECREMENT] = IR_INSTRUCTION_SUBTRACT,
+    [OP_POSTFIX_INCREMENT] = IR_INSTRUCTION_ADD,
+    [OP_POSTFIX_DECREMENT] = IR_INSTRUCTION_SUBTRACT,
     [OP_AMPERSAND] = IR_INSTRUCTION_ADDRESS,
     [OP_ASTERISK] = 0x120, // TODO later
     [OP_PLUS] = 0x404,
@@ -284,50 +284,75 @@ static Error lower_assign(LoweringContext *ctx, const Expr *expression, IRValue 
 }
 
 static Error lower_unary(LoweringContext *ctx, const Expr *expression, IRValue *result) {
+    Error code;
     IRInstruction instruction = {0};
     instruction.kind = op_to_instruction[expression->unary.op];
 
-    lower_expression(ctx, expression->unary.operand, &instruction.data.binary_instruction.lhs);
+    if (instruction.kind == IR_INSTRUCTION_ADD || instruction.kind == IR_INSTRUCTION_SUBTRACT) {
+        IRInstruction load = {
+            .kind = IR_INSTRUCTION_LOAD,
+            // .source_span = ,
+            .data.load_instruction = {
+                .result = {
+                    .kind = IR_VALUE_TEMPORARY,
+                    .data.temporary = get_temp(ctx)
+                }
+            }
+        };
+
+        code = lower_lvalue(ctx, expression->unary.operand, &load.data.load_instruction.address);
+        if (code != ERROR_OK) return code;
+
+        code = vector_push(&ctx->block->instructions, &load);
+        if (code != ERROR_OK) return code;
+
+        instruction.data.binary_instruction.lhs = load.data.load_instruction.result;
+        instruction.data.binary_instruction.rhs = (IRValue){
+            .kind = IR_VALUE_INTEGER_CONSTANT, // TODO
+            .type = ctype_builtin(CTYPE_INT), // TODO for later since types aren't properly handled yet globally
+            .data.integer_constant = 1
+        };
+
+        instruction.data.binary_instruction.result = (IRValue){
+            .kind = IR_VALUE_TEMPORARY,
+            .data.temporary = get_temp(ctx)
+        };
+
+        code = vector_push(&ctx->block->instructions, &instruction);
+        if (code != ERROR_OK) return code;
+
+        IRValue value = instruction.data.binary_instruction.result;
+        instruction = (IRInstruction){
+            .kind = IR_INSTRUCTION_STORE,
+            // .source_span = ,
+            .data.store_instruction = {
+                .address = load.data.load_instruction.address,
+                .value = value
+            }
+        };
+
+        code = vector_push(&ctx->block->instructions, &instruction);
+        if (code != ERROR_OK) return code;
+
+        *result = instruction.data.store_instruction.value;
+        if (expression->unary.op == OP_POSTFIX_DECREMENT || expression->unary.op == OP_POSTFIX_INCREMENT) *result = load.data.load_instruction.result;
+
+        return ERROR_OK;
+    }
+
+    code = lower_expression(ctx, expression->unary.operand, &instruction.data.binary_instruction.lhs);
+    if (code != ERROR_OK) return code;
 
     instruction.data.binary_instruction.result = (IRValue){
         .kind = IR_VALUE_TEMPORARY,
         .data.temporary = get_temp(ctx)
     };
 
-    if (instruction.kind == 0x100) { // ++x
-        instruction.kind = IR_INSTRUCTION_ADD;
-        instruction.data.binary_instruction.rhs = (IRValue){
-            .kind = IR_VALUE_INTEGER_CONSTANT, // TODO
-            .type = ctype_builtin(CTYPE_INT),
-            .data.integer_constant = 1
-        };
+    code = vector_push(&ctx->block->instructions, &instruction);
+    if (code != ERROR_OK) return code;
 
-        vector_push(&ctx->block->instructions, &instruction);
-
-        IRValue address = instruction.data.binary_instruction.lhs;
-        IRValue value = instruction.data.binary_instruction.result;
-        instruction = (IRInstruction){
-            .kind = IR_INSTRUCTION_STORE,
-            // .source_span = ,
-            .data.store_instruction = {
-                .address = address,
-                .value = value
-            }
-        };
-
-        vector_push(&ctx->block->instructions, &instruction);
-
-        *result = instruction.data.store_instruction.value;
-    } else if (instruction.kind == 0x105) {
-        // --x
-    } else if (instruction.kind == 0x110) {
-        // x++
-    } else if (instruction.kind == 0x115) {
-        // x--
-    } else {
-        vector_push(&ctx->block->instructions, &instruction);
-        *result = instruction.data.binary_instruction.result;
-    }
+    *result = instruction.data.binary_instruction.result;
+    return ERROR_OK;
 }
 
 static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRValue *result) {
@@ -347,16 +372,18 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
         } return ERROR_OK;
         case EXPR_IDENTIFIER: {
             IRSymbol *symbol;
-            getSymbol(ctx, expression->identifier.name.data.string_or_character.str, &symbol);
+            code = getSymbol(ctx, expression->identifier.name.data.string_or_character.str, &symbol);
+            if (code != ERROR_OK) return code;
 
             IRInstruction instruction = {
                 .kind = IR_INSTRUCTION_LOAD
             };
+
             instruction.data.load_instruction.address = symbol->value;
             instruction.data.load_instruction.result.kind = IR_VALUE_TEMPORARY;
             instruction.data.load_instruction.result.data.temporary = get_temp(ctx);
-
-            vector_push(&ctx->block->instructions, &instruction);
+            code = vector_push(&ctx->block->instructions, &instruction);
+            if (code != ERROR_OK) return code;
 
             *result = instruction.data.load_instruction.result;
         } return ERROR_OK;
@@ -364,15 +391,20 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
             IRInstruction instruction = {0};
             instruction.kind = bin_op_to_instruction[expression->binary.op];
 
-            lower_expression(ctx, expression->binary.left, &instruction.data.binary_instruction.lhs);
-            lower_expression(ctx, expression->binary.right, &instruction.data.binary_instruction.rhs);
+            code = lower_expression(ctx, expression->binary.left, &instruction.data.binary_instruction.lhs);
+            if (code != ERROR_OK) return code;
+
+            code = lower_expression(ctx, expression->binary.right, &instruction.data.binary_instruction.rhs);
+            if (code != ERROR_OK) return code;
 
             instruction.data.binary_instruction.result = (IRValue){
                 .kind = IR_VALUE_TEMPORARY,
                 .data.temporary = get_temp(ctx)
             };
 
-            vector_push(&ctx->block->instructions, &instruction);
+            code = vector_push(&ctx->block->instructions, &instruction);
+            if (code != ERROR_OK) return code;
+
             *result = instruction.data.binary_instruction.result;
         } return ERROR_OK;
         case EXPR_UNARY: {
@@ -380,17 +412,22 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
         } return code;
         case EXPR_CALL: {
             IRSymbol *func_sym;
-            getSymbol(ctx, expression->function_call.name->identifier.name.data.string_or_character.str, &func_sym);
+            code = getSymbol(ctx, expression->function_call.name->identifier.name.data.string_or_character.str, &func_sym);
+            if (code != ERROR_OK) return code;
 
             IRValue *args = malloc(expression->function_call.argument_count * sizeof(IRValue));
+            if (!args) return ERROR_ALLOCATION_FAILED;
+
             for (u64 i = 0; i < expression->function_call.argument_count; i++) {
-                lower_expression(ctx, expression->function_call.args[i], &args[i]);
+                code = lower_expression(ctx, expression->function_call.args[i], &args[i]);
+                if (code != ERROR_OK) return code;
             }
 
             IRValue callee = {
                 .kind = IR_VALUE_LABEL,
                 .data.label = func_sym->name.data.string_or_character.str
             };
+
             IRValue func_res = {
                 .kind = IR_VALUE_TEMPORARY,
                 .data.temporary = get_temp(ctx)
@@ -408,15 +445,17 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
                 }
             };
 
-            vector_push(&ctx->block->instructions, &instruction);
+            code = vector_push(&ctx->block->instructions, &instruction);
+            if (code != ERROR_OK) return code;
+
             *result = func_res;
         } return ERROR_OK;
         case EXPR_SUBSCRIPT:
         case EXPR_MEMBER:
             return ERROR_NOT_IMPLEMENTED;
         case EXPR_ASSIGN: {
-            lower_assign(ctx, expression, result);
-        } return ERROR_OK;
+            code = lower_assign(ctx, expression, result);
+        } return code;
         case EXPR_CONDITIONAL:
         case EXPR_CAST:
             return ERROR_NOT_IMPLEMENTED;
