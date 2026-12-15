@@ -335,6 +335,7 @@ typedef struct IterationStatement {
         } while_loop;
 
         struct {
+            bool declaration;
             union {
                 Declaration *declaration; // "int i = 0" or smth
                 Expr *expr; // "i = 0" or smth

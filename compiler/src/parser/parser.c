@@ -769,16 +769,20 @@ Error parse_iteration_statement(Parser *p, Statement *result) {
         if (code != ERROR_OK) return code;
 
         if (is_expression_start(parser_peek(p, 0)->kind)) {
+            iter_stmt->for_loop.declaration = false;
             iter_stmt->for_loop.expr1.expr = parse_expression(p, 0);
-
             code = parser_expected(p, C_TOKEN_SEMICOLON, nullptr);
             if (code != ERROR_OK) return code;
         } else if (is_declaration_specifier(parser_peek(p, 0)->kind)) {
+            iter_stmt->for_loop.declaration = true;
             iter_stmt->for_loop.expr1.declaration = malloc(sizeof(Declaration));
             code = parse_declaration_specifiers(p, &iter_stmt->for_loop.expr1.declaration->specifiers);
             if (code != ERROR_OK) return code;
 
             code = parse_declaration(p, iter_stmt->for_loop.expr1.declaration);
+            if (code != ERROR_OK) return code;
+        } else {
+            code = parser_expected(p, C_TOKEN_SEMICOLON, nullptr);
             if (code != ERROR_OK) return code;
         }
 
