@@ -6,7 +6,7 @@
 typedef struct IRSymbol {
     CToken name;
     const CType *type;
-    IRValue value;
+    IRValue value; // storage location
     StorageClass storage_class;
 } IRSymbol;
 
@@ -340,8 +340,38 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
             *result = instruction.data.binary_instruction.result;
         } return ERROR_OK;
         case EXPR_CALL: {
+            IRSymbol *func_sym;
+            getSymbol(ctx, expression->function_call.name->identifier.name.data.string_or_character.str, &func_sym);
 
-        } return ERROR_NOT_IMPLEMENTED;
+            IRValue *args = malloc(expression->function_call.argument_count * sizeof(IRValue));
+            for (u64 i = 0; i < expression->function_call.argument_count; i++) {
+                lower_expression(ctx, expression->function_call.args[i], &args[i]);
+            }
+
+            IRValue callee = {
+                .kind = IR_VALUE_LABEL,
+                .data.label = func_sym->name.data.string_or_character.str
+            };
+            IRValue func_res = {
+                .kind = IR_VALUE_TEMPORARY,
+                .data.temporary = get_temp(ctx)
+            };
+
+            IRInstruction instruction = {
+                .kind = IR_INSTRUCTION_CALL,
+                // .source_span = ,
+                .data.call_instruction = {
+                    .callee = callee,
+                    .arguments = args,
+                    .argument_count = expression->function_call.argument_count,
+                    .result = func_res,
+                    .has_result = func_sym->type->kind == CTYPE_VOID ? false : true
+                }
+            };
+
+            vector_push(&ctx->block->instructions, &instruction);
+            *result = func_res;
+        } return ERROR_OK;
         case EXPR_SUBSCRIPT:
         case EXPR_MEMBER:
             return ERROR_NOT_IMPLEMENTED;

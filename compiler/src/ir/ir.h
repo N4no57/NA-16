@@ -10,8 +10,13 @@
 typedef enum IRValueKind {
     IR_VALUE_NONE,
 
+    // value
     IR_VALUE_INTEGER_CONSTANT,
 
+    // label
+    IR_VALUE_LABEL,
+
+    // location
     IR_VALUE_TEMPORARY,
 } IRValueKind;
 
@@ -24,6 +29,7 @@ typedef struct IRValue {
     union {
         u64 integer_constant;
         IRValueID temporary;
+        char *label;
     } data;
 } IRValue;
 
