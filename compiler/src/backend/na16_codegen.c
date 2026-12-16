@@ -2,6 +2,17 @@
 
 // TODO this shi sum weird ass hybrid of IR and this target or what not
 
+// ABI
+// RO retval
+// R0-R3 args
+// R4-R6 callee saved
+// R7 scratch
+
+static void leave_function(FILE *output) {
+    fprintf(output, "\t\tmov rsp, rbp\n");
+    fprintf(output, "\t\tpop rbp\n");
+}
+
 static bool emit_return(FILE *output, const IRInstruction *inst) {
     if (!inst->data.return_instruction.has_value) {
         fprintf(output, "\t\tret\n");
@@ -39,153 +50,39 @@ static bool emit_value(FILE *output, const IRValue *value) {
 static bool emit_instruction(FILE *output, const IRInstruction *inst) {
     switch (inst->kind) {
         case IR_INSTRUCTION_CONSTANT:
-            break;
-        case IR_INSTRUCTION_LOAD: {
-            fprintf(output, "\t\tload ");
-            emit_value(output, &inst->data.load_instruction.result);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.load_instruction.address);
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_STORE: {
-            fprintf(output, "\t\tstore ");
-            emit_value(output, &inst->data.store_instruction.address);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.load_instruction.result);
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_ALLOCATE: {
-            fprintf(output, "\t\talloc ");
-            emit_value(output, &inst->data.allocate_instruction.address);
-            fprintf(output, "\n");
-        } return true;
+        case IR_INSTRUCTION_LOAD:
+        case IR_INSTRUCTION_STORE:
+        case IR_INSTRUCTION_ALLOCATE:
         case IR_INSTRUCTION_ADDRESS:
-            break;
-        case IR_INSTRUCTION_NEGATE: {
-            fprintf(output, "\t\tmov ");
-            emit_value(output, &inst->data.binary_instruction.result);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, "\n");
-
-            fprintf(output, "\t\tneg ");
-            emit_value(output, &inst->data.binary_instruction.result);
-            fprintf(output, "\n");
-        } return true;
+        case IR_INSTRUCTION_NEGATE:
         case IR_INSTRUCTION_BITWISE_NOT:
         case IR_INSTRUCTION_LOGICAL_NOT:
-            break;
-        case IR_INSTRUCTION_ADD: {
-            fprintf(output, "\t\tadd ");
-            emit_value(output, &inst->data.binary_instruction.result);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_SUBTRACT: {
-            fprintf(output, "\t\tsub ");
-            emit_value(output, &inst->data.binary_instruction.result);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_MULTIPLY: {
-            fprintf(output, "\t\tmul ");
-            emit_value(output, &inst->data.binary_instruction.result);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_DIVIDE: {
-            fprintf(output, "\t\tdiv ");
-            emit_value(output, &inst->data.binary_instruction.result);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\n");
-        } return true;
+        case IR_INSTRUCTION_ADD:
+        case IR_INSTRUCTION_SUBTRACT:
+        case IR_INSTRUCTION_MULTIPLY:
+        case IR_INSTRUCTION_DIVIDE:
         case IR_INSTRUCTION_MODULO:
         case IR_INSTRUCTION_BITWISE_AND:
         case IR_INSTRUCTION_BITWISE_OR:
         case IR_INSTRUCTION_BITWISE_XOR:
         case IR_INSTRUCTION_SHIFT_LEFT:
         case IR_INSTRUCTION_SHIFT_RIGHT:
-            break;
-        case IR_INSTRUCTION_EQUAL: {
-            fprintf(output, "\t\tcmp ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\t\te");
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_NOT_EQUAL: {
-            fprintf(output, "\t\tcmp ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\t\tne");
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_LESS_THAN: {
-            fprintf(output, "\t\tcmp ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\t\tlt");
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_LESS_EQUAL: {
-            fprintf(output, "\t\tcmp ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\t\tlte");
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_GREATER_THAN: {
-            fprintf(output, "\t\tcmp ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\t\tgt");
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_GREATER_EQUAL: {
-            fprintf(output, "\t\tcmp ");
-            emit_value(output, &inst->data.binary_instruction.lhs);
-            fprintf(output, ", ");
-            emit_value(output, &inst->data.binary_instruction.rhs);
-            fprintf(output, "\t\tgte");
-            fprintf(output, "\n");
-        } return true;
+        case IR_INSTRUCTION_EQUAL:
+        case IR_INSTRUCTION_NOT_EQUAL:
+        case IR_INSTRUCTION_LESS_THAN:
+        case IR_INSTRUCTION_LESS_EQUAL:
+        case IR_INSTRUCTION_GREATER_THAN:
+        case IR_INSTRUCTION_GREATER_EQUAL:
         case IR_INSTRUCTION_CAST:
-            break;
-        case IR_INSTRUCTION_JUMP: {
-            fprintf(output, "\t\tjmp ");
-            fprintf(output, ".L%d", inst->data.jump_instruction.target);
-            fprintf(output, "\n");
-        } return true;
-        case IR_INSTRUCTION_BRANCH: {
-            fprintf(output, "\t\tj ");
-            // emit_value(output, &inst->data.branch_instruction.condition);
-            fprintf(output, ".L%d", inst->data.branch_instruction.false_target);
-            fprintf(output, "\n");
-        } return true;
+        case IR_INSTRUCTION_JUMP:
+        case IR_INSTRUCTION_BRANCH:
         case IR_INSTRUCTION_CALL:
-            break;
         case IR_INSTRUCTION_RETURN:
-            return emit_return(output, inst);
+            break;
+            // return emit_return(output, inst);
     }
 
-    return false;
+    return true;
 }
 
 static bool emit_basic_block(FILE *output, const IRBasicBlock *block) {
@@ -198,12 +95,26 @@ static bool emit_basic_block(FILE *output, const IRBasicBlock *block) {
 
 static bool emit_function(FILE *output, const IRFunction *function) {
     if (output == nullptr || function == nullptr) return false;
+    // first up is to collect every temporary and add that to a list
+    // then track its lifetime
+    // finally greedily assign registers because I can
+
+    // calculate stack sub amount
+    size_t stack_size = 0;
 
     fprintf(output, "%s:\n", function->name);
+    {
+        const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data;
+        fprintf(output, "\t.%s_L%d:\n", function->name, block->id);
+        fprintf(output, "\t\tpush rbp\n");
+        fprintf(output, "\t\tmov rbp, rsp\n");
+        if (stack_size > 0) fprintf(output, "\t\tsub rsp, rsp, %zu\n", stack_size);
+        if (!emit_basic_block(output, block)) return false;
+    }
 
-    for (size_t i = 0; i < function->blocks.length; i++) {
+    for (size_t i = 1; i < function->blocks.length; i++) {
         const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
-        fprintf(output, "\t.L%d:\n", block->id);
+        fprintf(output, "\t.%s_L%d:\n", function->name, block->id);
         if (!emit_basic_block(output, block)) return false;
     }
 
@@ -212,7 +123,6 @@ static bool emit_function(FILE *output, const IRFunction *function) {
 
 bool na16_emit_module(FILE *output, const IRModule *module, const TargetInfo *target) {
     if (output == nullptr || module == nullptr || target == nullptr) return false;
-
     // TODO handle globals and static an all that shi
 
     fprintf(output, ".section text\n");
