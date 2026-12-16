@@ -16,6 +16,22 @@ static Error function_check(IRFunction *function) {
     }
 
     if (error) return ERROR_INTERNAL;
+
+    // loop again and remove all allocs and move to start
+    size_t alloc_insert = 0;
+    IRBasicBlock *alloc_location = function->blocks.data;
+    for (size_t i = 0; i < function->blocks.length; i++) {
+        IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
+        for (size_t j = 0; j < block->instructions.length; j++) {
+            const IRInstruction *instruction = (IRInstruction *)block->instructions.data + j;
+            if (instruction->kind == IR_INSTRUCTION_ALLOCATE) {
+                IRInstruction alloc;
+                vector_remove(&block->instructions, j, &alloc);
+                vector_insert(&alloc_location->instructions, alloc_insert++, &alloc);
+            }
+        }
+    }
+
     return ERROR_OK;
 }
 
