@@ -91,6 +91,15 @@ static constexpr IRInstructionKind invert_cond[] = {
     [IR_INSTRUCTION_EQUAL] = IR_INSTRUCTION_NOT_EQUAL
 };
 
+static constexpr IRInstructionKind is_cond[] = {
+    [IR_INSTRUCTION_GREATER_EQUAL] = true,
+    [IR_INSTRUCTION_LESS_EQUAL] = true,
+    [IR_INSTRUCTION_GREATER_THAN] = true,
+    [IR_INSTRUCTION_LESS_THAN] = true,
+    [IR_INSTRUCTION_NOT_EQUAL] = true,
+    [IR_INSTRUCTION_EQUAL] = true
+};
+
 // magic numbers are for instructions that require more than one instruction
 static constexpr IRInstructionKind op_to_instruction[] = {
     [OP_PREFIX_INCREMENT] = IR_INSTRUCTION_ADD,
@@ -199,6 +208,34 @@ static CTypeKind intsuf_to_ctype(IntegerSuffix suffix) {
     }
 
     return CTYPE_NONE;
+}
+
+static Error generate_branch(
+    IRBasicBlock *block,
+    const IRBlockID true_target,
+    const IRBlockID false_target
+) {
+    IRInstruction *cond_inst = &((IRInstruction *)block->instructions.data)[block->instructions.length-1];
+    if (is_cond[cond_inst->kind]) {
+
+    } else {
+        cond_inst->kind = invert_cond[cond_inst->kind]; // invert comparison
+    }
+
+    const IRInstruction branch = {
+        .kind = IR_INSTRUCTION_BRANCH,
+        // .source_span = ,
+        .data.branch_instruction = {
+            .condition = cond_inst->data.binary_instruction.result,
+            .true_target = true_target,
+            .false_target = false_target
+        }
+    };
+
+    const Error code = vector_push(&block->instructions, &branch);
+    if (code != ERROR_OK) return code;
+
+    return ERROR_OK;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -593,6 +630,8 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
         } return ERROR_OK;
         case SELECTION_SWITCH:
             return ERROR_NOT_IMPLEMENTED;
+        default:
+            break;
     }
 
     return ERROR_INTERNAL;
@@ -602,8 +641,68 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
     Error code;
 
     if (statement->kind == ITERATION_WHILE) {
-        // TODO
-        return ERROR_NOT_IMPLEMENTED;
+        IRBasicBlock body = {0};
+        IRBasicBlock condition = {0};
+        code = vector_init(&body.instructions, sizeof(IRInstruction));
+        if (code != ERROR_OK) return code;
+
+        code = vector_init(&condition.instructions, sizeof(IRInstruction));
+        if (code != ERROR_OK) return code;
+
+        if (statement->while_loop.do_while) {
+            // body then condition
+            body.id = (IRBlockID)ctx->function->blocks.length;
+            code = vector_push(&ctx->function->blocks, &body);
+            if (code != ERROR_OK) return code;
+
+            ctx->block = (IRBasicBlock *)ctx->function->blocks.data + body.id;
+            code = lower_statement(ctx, statement->while_loop.body, false);
+            if (code != ERROR_OK) return code;
+
+            condition.id = (IRBlockID)ctx->function->blocks.length;
+            code = vector_push(&ctx->function->blocks, &condition);
+            if (code != ERROR_OK) return code;
+
+            IRValue discard;
+            ctx->block = (IRBasicBlock *)ctx->function->blocks.data + condition.id;
+            code = lower_expression(ctx, statement->while_loop.condition, &discard);
+            if (code != ERROR_OK) return code;
+
+            // condition jump back to body
+            code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, ctx->function->blocks.length);
+        } else {
+            // condition then body
+            condition.id = (IRBlockID)ctx->function->blocks.length;
+            code = vector_push(&ctx->function->blocks, &condition);
+            if (code != ERROR_OK) return code;
+
+            IRValue discard;
+            ctx->block = (IRBasicBlock *)ctx->function->blocks.data + condition.id;
+            code = lower_expression(ctx, statement->while_loop.condition, &discard);
+            if (code != ERROR_OK) return code;
+
+            body.id = (IRBlockID)ctx->function->blocks.length;
+            code = vector_push(&ctx->function->blocks, &body);
+            if (code != ERROR_OK) return code;
+
+            ctx->block = (IRBasicBlock *)ctx->function->blocks.data + body.id;
+            code = lower_statement(ctx, statement->while_loop.body, false);
+            if (code != ERROR_OK) return code;
+
+            // body jump back to condition
+            code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, ctx->function->blocks.length);
+        }
+
+        IRBasicBlock after_loop = {
+            .id = (IRBlockID)ctx->function->blocks.length,
+            .terminated = false
+        };
+
+        code = vector_push(&ctx->function->blocks, &after_loop);
+        if (code != ERROR_OK) return code;
+
+        ctx->block = (IRBasicBlock *)ctx->function->blocks.data + after_loop.id;
+        return ERROR_OK;
     }
 
     // for loop
@@ -620,23 +719,97 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
     // handle for loop cond pieces
     if (statement->for_loop.expr1.declaration) {
         if (statement->for_loop.declaration) {
-
+            code = lower_declaration(ctx, statement->for_loop.expr1.declaration);
+            if (code != ERROR_OK) return code;
         } else {
-
+            IRValue discard;
+            code = lower_expression(ctx, statement->for_loop.expr1.expr, &discard);
+            if (code != ERROR_OK) return code;
         }
     }
 
+    IRBlockID cond_id = (IRBlockID)ctx->function->blocks.length;
+    IRBasicBlock cond_block = {
+        .id = cond_id,
+        .terminated = false
+    };
+
+    code = vector_init(&cond_block.instructions, sizeof(IRInstruction));
+    if (code != ERROR_OK) return code;
+
+    code = vector_push(&ctx->function->blocks, &cond_block);
+    if (code != ERROR_OK) return code;
+
+    ctx->block = (IRBasicBlock *)ctx->function->blocks.data + cond_block.id;
+
     if (statement->for_loop.expr2) {
-
+        IRValue conditional;
+        code = lower_expression(ctx, statement->for_loop.expr2, &conditional);
+        if (code != ERROR_OK) return code;
     }
 
+    IRBasicBlock update = {
+        .terminated = false
+    };
+
+    code = vector_init(&update.instructions, sizeof(IRInstruction));
+    if (code != ERROR_OK) return code;
+
+    ctx->block = &update; // TODO fix this bs cus need to push first kinda
     if (statement->for_loop.expr3) {
-
+        IRValue discard;
+        code = lower_expression(ctx, statement->for_loop.expr3, &discard);
+        if (code != ERROR_OK) return code;
     }
 
+    IRBasicBlock body = {
+        .id = (IRBlockID)ctx->function->blocks.length,
+        .terminated = false
+    };
+
+    code = vector_init(&body.instructions, sizeof(IRInstruction));
+    if (code != ERROR_OK) return code;
+
+    ctx->block->terminated = true;
+    code = vector_push(&ctx->function->blocks, &body);
+    if (code != ERROR_OK) return code;
+
+    ctx->block = (IRBasicBlock *)ctx->function->blocks.data + body.id;
     code = lower_statement(ctx, statement->for_loop.body, true);
     if (code != ERROR_OK) return code;
 
+    IRInstruction loop_start = {
+        .kind = IR_INSTRUCTION_JUMP,
+        // .source_span = ,
+        .data.jump_instruction = {
+            .target = cond_block.id
+        }
+    };
+
+    code = vector_push(&update.instructions, &loop_start);
+    if (code != ERROR_OK) return code;
+
+    // update block has correct id and is pushed
+    update.id = (IRBlockID)ctx->function->blocks.length;
+    code = vector_push(&ctx->function->blocks, &update);
+    if (code != ERROR_OK) return code;
+
+    // block for after the loop
+    IRBasicBlock after_loop = {
+        .id = (IRBlockID)ctx->function->blocks.length,
+        .terminated = false
+    };
+
+    code = vector_init(&after_loop.instructions, sizeof(IRInstruction));
+    if (code != ERROR_OK) return code;
+
+    code = vector_push(&ctx->function->blocks, &after_loop);
+    if (code != ERROR_OK) return code;
+
+    IRBasicBlock *cond_block_p = (IRBasicBlock *)ctx->function->blocks.data + cond_block.id;
+    code = generate_branch(cond_block_p, body.id, after_loop.id);
+
+    ctx->block = (IRBasicBlock *)ctx->function->blocks.data + after_loop.id;
     return ERROR_OK;
 }
 
@@ -849,7 +1022,7 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
         return code;
     }
 
-    if (!ctx->block->terminated) {
+    if (!ctx->block->terminated && 0) {
         /*
          * TODO:
          * - Implicit return for void functions.
