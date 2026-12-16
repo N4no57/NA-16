@@ -296,7 +296,7 @@ static Error generate_branch(
     const IRValue val
 ) {
     IRInstruction *cond_inst = &((IRInstruction *)block->instructions.data)[block->instructions.length-1];
-    if (is_cond[cond_inst->kind]) {
+    if (block->instructions.length > 0 && is_cond[cond_inst->kind]) {
         cond_inst->kind = invert_cond[cond_inst->kind]; // invert comparison
     } else {
         const IRInstruction cmp = {
@@ -739,8 +739,10 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
 
                 ctx->block = (IRBasicBlock *)ctx->function->blocks.data + body.id;
             } else {
-                body = *ctx->block;
                 code = destroy_block(&body);
+                if (code != ERROR_OK) return code;
+
+                body = *ctx->block;
             }
 
             code = lower_statement(ctx, statement->while_loop.body, false);
@@ -756,7 +758,7 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
             if (code != ERROR_OK) return code;
 
             // condition jump back to body
-            code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, (IRBlockID)ctx->function->blocks.length, cond);
+            code = generate_branch(ctx->block, body.id, (IRBlockID)ctx->function->blocks.length, cond);
         } else {
             // condition then body
             if (ctx->block->instructions.length != 0) {
@@ -766,8 +768,10 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
 
                 ctx->block = (IRBasicBlock *)ctx->function->blocks.data + condition.id;
             } else {
-                body = *ctx->block;
-                code = destroy_block(&body);
+                code = destroy_block(&condition);
+                if (code != ERROR_OK) return code;
+
+                condition = *ctx->block;
             }
 
             IRValue cond;
