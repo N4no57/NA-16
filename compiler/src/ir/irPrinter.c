@@ -19,6 +19,8 @@ static Error emit_value(FILE *output, const IRValue *value) {
         case IR_VALUE_LABEL: {
             fprintf(output, "%s", value->data.label);
         } return ERROR_OK;
+        default:
+            break;
     }
 
     return ERROR_INTERNAL;

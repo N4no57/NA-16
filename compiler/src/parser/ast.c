@@ -4,15 +4,20 @@
 
 Error expression_destroy(Expr *expression) {
     switch (expression->kind) {
-        case EXPR_UNARY: {
-
-        }
-        case EXPR_BINARY: {
-
-        }
+        case EXPR_UNARY:
+        case EXPR_BINARY:
+        case EXPR_CONSTANT:
+        case EXPR_IDENTIFIER:
+        case EXPR_CALL:
+        case EXPR_SUBSCRIPT:
+        case EXPR_MEMBER:
+        case EXPR_ASSIGN:
+        case EXPR_CONDITIONAL:
+        case EXPR_CAST:
+            break;
     }
 
-    return ERROR_OK;
+    return ERROR_INTERNAL;
 }
 
 Error statement_destroy(const Statement *statement) {
@@ -33,7 +38,7 @@ Error statement_destroy(const Statement *statement) {
 
 Error translation_unit_destroy(TranslationUnit *translation_unit) {
     for (size_t i = 0; i < translation_unit->length; i++) {
-        const ExternalDeclaration *external_declaration = &((ExternalDeclaration *)translation_unit->data)[i];
+        // const ExternalDeclaration *external_declaration = &((ExternalDeclaration *)translation_unit->data)[i]; TODO
     }
 
     return vector_destroy(translation_unit);

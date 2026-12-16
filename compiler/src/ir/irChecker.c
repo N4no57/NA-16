@@ -20,10 +20,13 @@ static Error function_check(IRFunction *function) {
 }
 
 Error ir_check(IRModule *module) {
+    bool error = false;
+
     for (size_t i = 0; i < module->IRFunctions.length; i++) {
         const Error code = function_check((IRFunction *)module->IRFunctions.data + i);
-        if (code != ERROR_OK) return code;
+        if (code == ERROR_INTERNAL) error = true;
     }
 
+    if (error) return ERROR_INTERNAL;
     return ERROR_OK;
 }

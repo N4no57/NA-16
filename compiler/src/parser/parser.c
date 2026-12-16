@@ -91,14 +91,15 @@ static bool is_type_qualifier(const CTokenKind tok) {
     }
 }
 
-static bool is_function_specifier(const CTokenKind tok) {
-    switch (tok) {
-        case C_TOKEN_KW_INLINE:
-            return true;
-        default:
-            return false;
-    }
-}
+// TODO use ts bro
+// static bool is_function_specifier(const CTokenKind tok) {
+//     switch (tok) {
+//         case C_TOKEN_KW_INLINE:
+//             return true;
+//         default:
+//             return false;
+//     }
+// }
 
 static bool is_declaration_specifier(const CTokenKind tok) {
     return is_storage_class_specifier(tok) || is_type_specifier(tok) || is_type_qualifier(tok);
@@ -696,8 +697,6 @@ Error parse_selection_statement(Parser *p, Statement *result) {
 }
 
 Error parse_while(Parser *p, IterationStatement *result) {
-    const CToken *tok = parser_peek(p, 0);
-
     Error code = parser_expected(p, C_TOKEN_KW_WHILE, nullptr);
     if (code != ERROR_OK) return code;
 

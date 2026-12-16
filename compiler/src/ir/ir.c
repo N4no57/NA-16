@@ -46,20 +46,6 @@ static IRValueID get_temp(LoweringContext *ctx) {
     return ctx->next_temp++;
 }
 
-static constexpr CTypeKind specifier_to_ctype_table[0x1FF] = { // TODO fix magic number
-    [TYPE_SPEC_CHAR | TYPE_SPEC_UNSIGNED] = CTYPE_UNSIGNED_CHAR,
-    [TYPE_SPEC_CHAR] = CTYPE_CHAR,
-    [TYPE_SPEC_SHORT | TYPE_SPEC_UNSIGNED] = CTYPE_UNSIGNED_SHORT,
-    [TYPE_SPEC_SHORT] = CTYPE_SHORT,
-    [TYPE_SPEC_INT | TYPE_SPEC_UNSIGNED] = CTYPE_UNSIGNED_INT,
-    [TYPE_SPEC_INT] = CTYPE_INT,
-    [TYPE_SPEC_LONG | TYPE_SPEC_UNSIGNED] = CTYPE_UNSIGNED_LONG,
-    [TYPE_SPEC_LONG] = CTYPE_LONG,
-    [TYPE_SPEC_FLOAT] = CTYPE_FLOAT,
-    [TYPE_SPEC_DOUBLE] = CTYPE_DOUBLE,
-    [TYPE_SPEC_VOID] = CTYPE_VOID
-};
-
 static constexpr IRInstructionKind bin_op_to_instruction[] = {
     [BIN_OP_MULTIPLY] = IR_INSTRUCTION_MULTIPLY,
     [BIN_OP_DIVIDE] = IR_INSTRUCTION_DIVIDE,
@@ -185,16 +171,109 @@ static Error get_var_name(Declarator *top, Declarator **result) {
     return ERROR_OK;
 }
 
-static CTypeKind specifier_to_ctype(DeclarationSpecifiers specifiers) {
-    CTypeKind type =  specifier_to_ctype_table[specifiers.type_specifiers];
+static const CType *specifier_to_ctype(const DeclarationSpecifiers *specifiers) {
+    if (specifiers == nullptr) return nullptr;
 
-    if (type == CTYPE_LONG || type == CTYPE_UNSIGNED_LONG) {
-        if (specifiers.long_count == 2) {
-            type = type == CTYPE_LONG ? CTYPE_LONG_LONG : CTYPE_UNSIGNED_LONG_LONG;
-        }
+    const unsigned s = specifiers->type_specifiers;
+
+    const bool is_void     = (s & TYPE_SPEC_VOID) != 0;
+    const bool is_char     = (s & TYPE_SPEC_CHAR) != 0;
+    const bool is_short    = (s & TYPE_SPEC_SHORT) != 0;
+    const bool is_int      = (s & TYPE_SPEC_INT) != 0;
+    const bool is_float    = (s & TYPE_SPEC_FLOAT) != 0;
+    const bool is_double   = (s & TYPE_SPEC_DOUBLE) != 0;
+    const bool is_signed   = (s & TYPE_SPEC_SIGNED) != 0;
+    const bool is_unsigned = (s & TYPE_SPEC_UNSIGNED) != 0;
+
+    const unsigned longs = specifiers->long_count;
+
+    // cannot specify both signed and unsigned
+    if (is_signed && is_unsigned) {
+        return nullptr;
     }
 
-    return type;
+    if (is_void) {
+        if (s != TYPE_SPEC_VOID || longs != 0) {
+            return nullptr;
+        }
+
+        return ctype_builtin(CTYPE_VOID);
+    }
+
+    // char, signed char, unsigned char
+    if (is_char) {
+        if (is_short || is_int || is_float ||
+            is_double || longs != 0) {
+            return nullptr;
+        }
+
+        if (is_signed) {
+            return ctype_builtin(CTYPE_SIGNED_CHAR);
+        }
+
+        if (is_unsigned) {
+            return ctype_builtin(CTYPE_UNSIGNED_CHAR);
+        }
+
+        return ctype_builtin(CTYPE_CHAR);
+    }
+
+    // float
+    if (is_float) {
+        if (is_signed || is_unsigned || is_short ||
+            is_double || longs != 0 || is_int) {
+            return nullptr;
+        }
+
+        return ctype_builtin(CTYPE_FLOAT);
+    }
+
+    // double / long double
+    if (is_double) {
+        if (is_signed || is_unsigned || is_short ||
+            is_float || is_int || longs > 1) {
+            return nullptr;
+        }
+
+        if (longs == 1) {
+            return ctype_builtin(CTYPE_LONG_DOUBLE);
+        }
+
+        return ctype_builtin(CTYPE_DOUBLE);
+    }
+
+    // Integer types.
+    if (is_short) {
+        if (longs != 0) {
+            return nullptr;
+        }
+
+        return ctype_builtin(
+            is_unsigned ? CTYPE_UNSIGNED_SHORT : CTYPE_SHORT
+        );
+    }
+
+    if (longs == 2) {
+        return ctype_builtin(
+            is_unsigned
+                ? CTYPE_UNSIGNED_LONG_LONG
+                : CTYPE_LONG_LONG
+        );
+    }
+
+    if (longs == 1) {
+        return ctype_builtin(
+            is_unsigned
+                ? CTYPE_UNSIGNED_LONG
+                : CTYPE_LONG
+        );
+    }
+
+    return ctype_builtin(
+        is_unsigned
+            ? CTYPE_UNSIGNED_INT
+            : CTYPE_INT
+    );
 }
 
 static CTypeKind intsuf_to_ctype(IntegerSuffix suffix) {
@@ -251,6 +330,7 @@ static Error generate_branch(
     const Error code = vector_push(&block->instructions, &branch);
     if (code != ERROR_OK) return code;
 
+    block->terminated = true;
     return ERROR_OK;
 }
 
@@ -640,6 +720,7 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
 static Error lower_iteration_statement(LoweringContext *ctx, const IterationStatement *statement) {
     Error code;
 
+    ctx->block->terminated = true; // since this block will just drop through
     if (statement->kind == ITERATION_WHILE) {
         IRBasicBlock body = {0};
         IRBasicBlock condition = {0};
@@ -651,11 +732,17 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
 
         if (statement->while_loop.do_while) {
             // body then condition
-            body.id = (IRBlockID)ctx->function->blocks.length;
-            code = vector_push(&ctx->function->blocks, &body);
-            if (code != ERROR_OK) return code;
+            if (ctx->block->instructions.length != 0) {
+                body.id = (IRBlockID)ctx->function->blocks.length;
+                code = vector_push(&ctx->function->blocks, &body);
+                if (code != ERROR_OK) return code;
 
-            ctx->block = (IRBasicBlock *)ctx->function->blocks.data + body.id;
+                ctx->block = (IRBasicBlock *)ctx->function->blocks.data + body.id;
+            } else {
+                body = *ctx->block;
+                code = destroy_block(&body);
+            }
+
             code = lower_statement(ctx, statement->while_loop.body, false);
             if (code != ERROR_OK) return code;
 
@@ -672,15 +759,23 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
             code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, (IRBlockID)ctx->function->blocks.length, cond);
         } else {
             // condition then body
-            condition.id = (IRBlockID)ctx->function->blocks.length;
-            code = vector_push(&ctx->function->blocks, &condition);
-            if (code != ERROR_OK) return code;
+            if (ctx->block->instructions.length != 0) {
+                condition.id = (IRBlockID)ctx->function->blocks.length;
+                code = vector_push(&ctx->function->blocks, &condition);
+                if (code != ERROR_OK) return code;
+
+                ctx->block = (IRBasicBlock *)ctx->function->blocks.data + condition.id;
+            } else {
+                body = *ctx->block;
+                code = destroy_block(&body);
+            }
 
             IRValue cond;
             ctx->block = (IRBasicBlock *)ctx->function->blocks.data + condition.id;
             code = lower_expression(ctx, statement->while_loop.condition, &cond);
             if (code != ERROR_OK) return code;
 
+            ctx->block->terminated = true; // since condition block will fall through to body block
             body.id = (IRBlockID)ctx->function->blocks.length;
             code = vector_push(&ctx->function->blocks, &body);
             if (code != ERROR_OK) return code;
@@ -690,7 +785,21 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
             if (code != ERROR_OK) return code;
 
             // body jump back to condition
+            IRInstruction instruction = {
+                .kind = IR_INSTRUCTION_JUMP,
+                // .source_span = ,
+                .data.jump_instruction = {
+                    .target = condition.id
+                }
+            };
+
+            ctx->block->terminated = true;
+            code = vector_push(&ctx->block->instructions, &instruction);
+            if (code != ERROR_OK) return code;
+
+            // condition jump to after loop
             code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, (IRBlockID)ctx->function->blocks.length, cond);
+            if (code != ERROR_OK) return code;
         }
 
         IRBasicBlock after_loop = {
@@ -758,7 +867,7 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
     code = vector_init(&update.instructions, sizeof(IRInstruction));
     if (code != ERROR_OK) return code;
 
-    ctx->block = &update; // TODO fix this bs cus need to push first kinda
+    ctx->block = &update; // TODO fix this bs cus need to push first kinda actually no since expression does not generate any new blocks
     if (statement->for_loop.expr3) {
         IRValue discard;
         code = lower_expression(ctx, statement->for_loop.expr3, &discard);
@@ -779,6 +888,7 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
 
     ctx->block = (IRBasicBlock *)ctx->function->blocks.data + body.id;
     code = lower_statement(ctx, statement->for_loop.body, true);
+    ctx->block->terminated = true; // falls through to the update block
     if (code != ERROR_OK) return code;
 
     IRInstruction loop_start = {
@@ -884,7 +994,7 @@ static Error lower_compound_statement(LoweringContext *ctx, const Statement *sta
 static Error lower_function_parameters(LoweringContext *ctx, FunctionDefinition *function, IRFunction *func) {
     for (size_t i = 0; i < function->declarator.function.parameter_count; i++) {
         ParameterDeclaration *param = &function->declarator.function.parameters[i];
-        const CType *type = ctype_builtin(specifier_to_ctype(param->specifiers));
+        const CType *type = specifier_to_ctype(&param->specifiers);
 
         Declarator *name;
         get_var_name(param->declarator, &name);
@@ -951,7 +1061,7 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
     IRFunction func = {
         .name = strdup(func_name->identifier.data.string_or_character.str),
         .source_span = function->body->span,
-        .return_type = ctype_builtin(specifier_to_ctype(function->specifiers))
+        .return_type = specifier_to_ctype(&function->specifiers)
     };
 
     if (!func.name) return ERROR_ALLOCATION_FAILED;
@@ -1025,15 +1135,20 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
         return code;
     }
 
-    if (!ctx->block->terminated && 0) {
+    if (!ctx->block->terminated) {
         /*
          * TODO:
          * - Implicit return for void functions.
          * - Special handling for reaching the end of main.
          * - Non-void fallthrough behaviour.
          */
-        destroy_function(&func);
-        return ERROR_INTERNAL;
+        IRInstruction inst = {
+            .kind = IR_INSTRUCTION_RETURN,
+            // .source_span = ,
+        };
+
+        vector_push(&ctx->block->instructions, &inst);
+        ctx->block->terminated = true;
     }
 
     return vector_push(&module->IRFunctions, &func);
@@ -1153,7 +1268,7 @@ static Error lower_initializer(LoweringContext *ctx, Initializer *initializer, I
 }
 
 static Error lower_declaration(LoweringContext *ctx, const Declaration *declaration) {
-    const CType *type = ctype_builtin(specifier_to_ctype(declaration->specifiers));
+    const CType *type = specifier_to_ctype(&declaration->specifiers);
     Error code;
 
     for (size_t i = 0; i < declaration->declarator_count; i++) {

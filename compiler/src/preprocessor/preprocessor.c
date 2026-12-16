@@ -1267,10 +1267,11 @@ static Error pp_try_expand_macro(Preprocessor *preprocessor, PPToken *identifier
     return ERROR_OK;
 }
 
-static Error pp_collect_arguments(...);
-static Error pp_generate_replacement(...);
-static Error pp_push_source(...);
-static Error pp_is_active(...);
+//TODO
+// static Error pp_collect_arguments(...);
+// static Error pp_generate_replacement(...);
+// static Error pp_push_source(...);
+// static Error pp_is_active(...);
 
 Error preprocessor_next(Preprocessor *preprocessor, PPToken *result, PreprocessorError *error) {
     if (!preprocessor || !result) {

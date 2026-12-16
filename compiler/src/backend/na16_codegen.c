@@ -29,6 +29,8 @@ static bool emit_value(FILE *output, const IRValue *value) {
         case IR_VALUE_TEMPORARY: {
             fprintf(output, "%%%llu", value->data.temporary);
         } return true;
+        default:
+            break;
     }
 
     return false;

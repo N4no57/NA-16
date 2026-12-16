@@ -27,12 +27,13 @@ Error analyse_function_definition(SemanticContext *context, const FunctionDefini
 }
 
 Error analyse_declaration(SemanticContext *context, const Declaration *declaration) {
-    CType *type; // TODO get type from declaration
+    // CType *type; // TODO get type from declaration
 
     // for each declarator generate symbol
     for (size_t i = 0; i < declaration->declarator_count; i++) {
-        InitDeclarator *init_dec = &declaration->declarators[i];
-        Declarator *decl = init_dec->declarator;
+        // TODO
+        // InitDeclarator *init_dec = &declaration->declarators[i];
+        // Declarator *decl = init_dec->declarator;
 
         // decl->
     }
@@ -46,7 +47,7 @@ Error analyse_translation_unit(SemanticContext *context, const TranslationUnit *
     for (size_t i = 0; i < unit->length; i++) {
         const ExternalDeclaration *declaration = &((ExternalDeclaration *)unit->data)[i];
         if (declaration->kind == EXTERNAL_DECLARATION_DECLARATION) {
-            const Error code = 0; // TODO
+            // const Error code = 0; // TODO
         } else {
             const Error code = analyse_function_definition(context, &declaration->data.function_definition);
             if (code != ERROR_OK) return code;

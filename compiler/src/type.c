@@ -164,6 +164,9 @@ uint16_t ctype_size(const CType *type, const TargetInfo *target) {
 
         case CTYPE_VOID:
             return 0;
+
+        default:
+            break;
     }
 
     return 0;
@@ -255,6 +258,9 @@ uint16_t ctype_alignment(const CType *type, const TargetInfo *target) {
 
         case CTYPE_VOID:
             return 0;
+
+        default:
+            break;
     }
 
     return 0;
