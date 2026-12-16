@@ -1121,7 +1121,7 @@ Error parse_declaration(Parser *p, Declaration *declaration) {
 
         if (tok->kind == C_TOKEN_SEMICOLON) break;
 
-        InitDeclarator init_declarator;
+        InitDeclarator init_declarator = {0};
 
         code = parse_declarator(p, &init_declarator.declarator);
         if (code != ERROR_OK) return code;
