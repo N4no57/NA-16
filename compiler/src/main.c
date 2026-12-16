@@ -12,6 +12,7 @@
 #include "ir/irPrinter.h"
 #include "target/target.h"
 #include "backend/na16_codegen.h"
+#include "ir/irChecker.h"
 
 int main(void) {
     Error code;
@@ -47,6 +48,8 @@ int main(void) {
     IRModule module;
     code = lower_ast(&unit, &module);
     if (code != ERROR_OK) return (int)code;
+
+    ir_check(&module);
 
     {
         FILE *f = fopen("test.ir", "w");
