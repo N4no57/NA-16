@@ -213,13 +213,29 @@ static CTypeKind intsuf_to_ctype(IntegerSuffix suffix) {
 static Error generate_branch(
     IRBasicBlock *block,
     const IRBlockID true_target,
-    const IRBlockID false_target
+    const IRBlockID false_target,
+    const IRValue val
 ) {
     IRInstruction *cond_inst = &((IRInstruction *)block->instructions.data)[block->instructions.length-1];
     if (is_cond[cond_inst->kind]) {
-
-    } else {
         cond_inst->kind = invert_cond[cond_inst->kind]; // invert comparison
+    } else {
+        const IRInstruction cmp = {
+            .kind = invert_cond[IR_INSTRUCTION_GREATER_THAN],
+            // .source_span = ,
+            .data.binary_instruction = {
+                .lhs = val,
+                .rhs = {
+                    .kind = IR_VALUE_INTEGER_CONSTANT,
+                    // .type = , TODO
+                    .data.integer_constant = 0
+                },
+                .result = {0} // discard
+            }
+        };
+
+        const Error code = vector_push(&block->instructions, &cmp);
+        if (code != ERROR_OK) return code;
     }
 
     const IRInstruction branch = {
@@ -537,7 +553,6 @@ static Error lower_jump_statement(LoweringContext *ctx, const JumpStatement *sta
 
 static Error lower_selection_statement(LoweringContext *ctx, const SelectionStatement *statement) {
     IRBasicBlock *block = ctx->block;
-    IRInstruction instruction = {0};
     Error code;
 
     switch (statement->kind) {
@@ -545,12 +560,8 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
             IRValue conditional;
             code = lower_expression(ctx, statement->if_stmt.conditional, &conditional);
             if (code != ERROR_OK) return code;
-            // the instruction at the end of the instruction list is a conditional and we want to flip said conditional
-            IRInstruction *cond_inst = (IRInstruction *)block->instructions.data + (block->instructions.length - 1);
-            cond_inst->kind = invert_cond[cond_inst->kind];
 
             block->terminated = true;
-
             IRBlockID tbID = (IRBlockID)ctx->function->blocks.length;
             IRBasicBlock true_block = {
                 .id = tbID,
@@ -584,22 +595,13 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
                 false_ID = else_block.id;
             }
 
+            false_ID = (IRBlockID)ctx->function->blocks.length;
             IRBasicBlock false_block = {
-                .id = (IRBlockID)ctx->function->blocks.length,
+                .id = false_ID,
                 .terminated = false
             };
             vector_init(&false_block.instructions, sizeof(IRInstruction));
             vector_push(&ctx->function->blocks, &false_block);
-
-            instruction = (IRInstruction){
-                .kind = IR_INSTRUCTION_BRANCH,
-                // .source_span = ,
-                .data.branch_instruction = {
-                    .condition = conditional,
-                    .true_target = true_block.id,
-                    .false_target = false_block.id
-                }
-            };
 
             if (statement->if_stmt.else_branch) {
                 IRBasicBlock *tb_ptr = (IRBasicBlock *)ctx->function->blocks.data + tbID;
@@ -621,12 +623,10 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
                     // terminate since false block still exists
                     ctx->block->terminated = true;
                 }
-
-                instruction.data.branch_instruction.false_target = false_ID;
             }
 
             ctx->block = (IRBasicBlock *)ctx->function->blocks.data + false_block.id;
-            vector_push(&block->instructions, &instruction);
+            generate_branch(block, true_block.id, false_ID, conditional);
         } return ERROR_OK;
         case SELECTION_SWITCH:
             return ERROR_NOT_IMPLEMENTED;
@@ -663,22 +663,22 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
             code = vector_push(&ctx->function->blocks, &condition);
             if (code != ERROR_OK) return code;
 
-            IRValue discard;
+            IRValue cond;
             ctx->block = (IRBasicBlock *)ctx->function->blocks.data + condition.id;
-            code = lower_expression(ctx, statement->while_loop.condition, &discard);
+            code = lower_expression(ctx, statement->while_loop.condition, &cond);
             if (code != ERROR_OK) return code;
 
             // condition jump back to body
-            code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, ctx->function->blocks.length);
+            code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, (IRBlockID)ctx->function->blocks.length, cond);
         } else {
             // condition then body
             condition.id = (IRBlockID)ctx->function->blocks.length;
             code = vector_push(&ctx->function->blocks, &condition);
             if (code != ERROR_OK) return code;
 
-            IRValue discard;
+            IRValue cond;
             ctx->block = (IRBasicBlock *)ctx->function->blocks.data + condition.id;
-            code = lower_expression(ctx, statement->while_loop.condition, &discard);
+            code = lower_expression(ctx, statement->while_loop.condition, &cond);
             if (code != ERROR_OK) return code;
 
             body.id = (IRBlockID)ctx->function->blocks.length;
@@ -690,13 +690,16 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
             if (code != ERROR_OK) return code;
 
             // body jump back to condition
-            code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, ctx->function->blocks.length);
+            code = generate_branch((IRBasicBlock *)ctx->function->blocks.data + condition.id, body.id, (IRBlockID)ctx->function->blocks.length, cond);
         }
 
         IRBasicBlock after_loop = {
             .id = (IRBlockID)ctx->function->blocks.length,
             .terminated = false
         };
+
+        code = vector_init(&after_loop.instructions, sizeof(IRInstruction));
+        if (code != ERROR_OK) return code;
 
         code = vector_push(&ctx->function->blocks, &after_loop);
         if (code != ERROR_OK) return code;
@@ -807,7 +810,7 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
     if (code != ERROR_OK) return code;
 
     IRBasicBlock *cond_block_p = (IRBasicBlock *)ctx->function->blocks.data + cond_block.id;
-    code = generate_branch(cond_block_p, body.id, after_loop.id);
+    code = generate_branch(cond_block_p, body.id, after_loop.id, (IRValue){0});
 
     ctx->block = (IRBasicBlock *)ctx->function->blocks.data + after_loop.id;
     return ERROR_OK;
@@ -1247,7 +1250,7 @@ Error lower_ast(const TranslationUnit *unit, IRModule *module) {
             ctx.next_temp = 0;
         } else if (item->kind == EXTERNAL_DECLARATION_DECLARATION) {
             error = lower_declaration(&ctx, &item->data.declaration);
-            // TODO failure check
+            if (error != ERROR_OK) return error;
         }
 
         if (error != ERROR_OK) {
