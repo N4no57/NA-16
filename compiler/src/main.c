@@ -59,9 +59,9 @@ int main(void) {
     }
 
     {
-        // FILE *output = fopen("a.asm", "w");
-        // na16_emit_module(output, &module, target_na16());
-        // fclose(output);
+        FILE *output = fopen("a.asm", "w");
+        na16_emit_module(output, &module, target_na16());
+        fclose(output);
     }
 
     translation_unit_destroy(&unit);
