@@ -263,6 +263,17 @@ void tokenise(TokenList *list, u8 *filename, u8 *string) {
                 }
                 buff[buf_len++] = string[advance(&pos, string)-1];
             }
+
+            if (string[*i] == ':') {
+                if (buf_len + 1 >= buf_capacity) {
+                    buf_capacity *= 2;
+                    void *tmp = realloc(buff, buf_capacity * sizeof(u8));
+                    if (!tmp) exit(1);
+                    buff = tmp;
+                }
+                buff[buf_len++] =':';
+            }
+
             buff[buf_len] = '\0';
 
             if (ismnemonic(buff)) {
