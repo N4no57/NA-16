@@ -1,7 +1,6 @@
 #include "irPrinter.h"
 
 typedef struct IRctx {
-    IRModule *module;
     IRFunction *function;
     IRBasicBlock *block;
 
@@ -115,6 +114,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
             break;
         case IR_INSTRUCTION_EQUAL: {
             fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
@@ -122,6 +123,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
         } return ERROR_OK;
         case IR_INSTRUCTION_NOT_EQUAL: {
             fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
@@ -129,6 +132,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
         } return ERROR_OK;
         case IR_INSTRUCTION_LESS_THAN: {
             fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
@@ -136,6 +141,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
         } return ERROR_OK;
         case IR_INSTRUCTION_LESS_EQUAL: {
             fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
@@ -143,6 +150,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
         } return ERROR_OK;
         case IR_INSTRUCTION_GREATER_THAN: {
             fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
@@ -150,6 +159,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
         } return ERROR_OK;
         case IR_INSTRUCTION_GREATER_EQUAL: {
             fprintf(output, "\n\t\tcmp ");
+            emit_value(output, &inst->data.binary_instruction.result);
+            fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.lhs);
             fprintf(output, ", ");
             emit_value(output, &inst->data.binary_instruction.rhs);
@@ -163,7 +174,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
         } return ERROR_OK;
         case IR_INSTRUCTION_BRANCH: {
             fprintf(output, "\n\t\tj ");
-            // emit_value(output, &inst->data.branch_instruction.condition);
+            emit_value(output, &inst->data.branch_instruction.condition);
+            fprintf(output, ", .%s_L%d, ", ctx->function->name, inst->data.branch_instruction.true_target);
             fprintf(output, ".%s_L%d", ctx->function->name, inst->data.branch_instruction.false_target);
         } return ERROR_OK;
         case IR_INSTRUCTION_CALL: {
@@ -225,7 +237,6 @@ static Error emit_function(IRctx *ctx) {
 
 Error emit_ir(FILE *output, IRModule *module) {
     IRctx ctx = {
-        .module = module,
         .function = nullptr,
         .block = nullptr,
         .output = output
