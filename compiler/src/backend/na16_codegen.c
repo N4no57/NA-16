@@ -316,6 +316,9 @@ static void allocate_register(GenCTX *ctx) {
 }
 
 static void leave_function(GenCTX *ctx) {
+    if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpop r6");
+    if (ctx->reg_used[4]) fprintf(ctx->output, "\n\t\tpop r5");
+    if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpop r4");
     fprintf(ctx->output, "\n\t\tmov rsp, rbp");
     fprintf(ctx->output, "\n\t\tpop rbp");
 }
@@ -467,6 +470,12 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
     ctx->function = function;
     allocate_register(ctx);
 
+    for (size_t i = 0; i < ctx->registers.length; i++) {
+        RegAlloc *alloc = ctx->registers.data;
+        if (alloc->r < 0) continue;
+        ctx->reg_used[alloc->r] = true;
+    }
+
     // calculate stack sub amount
     size_t stack_size = 0;
     {
@@ -485,6 +494,9 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
         fprintf(ctx->output, "\n\t\tpush rbp");
         fprintf(ctx->output, "\n\t\tmov rbp, rsp");
         if (stack_size > 0) fprintf(ctx->output, "\n\t\tsub rsp, rsp, %zu\n", stack_size);
+        if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpush r4");
+        if (ctx->reg_used[4]) fprintf(ctx->output, "\n\t\tpush r5");
+        if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpush r6");
         if (!emit_basic_block(ctx, block)) return false;
     }
 
@@ -492,6 +504,10 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
         const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
         fprintf(ctx->output, "\t.%s_L%d:\n", function->name, block->id);
         if (!emit_basic_block(ctx, block)) return false;
+    }
+
+    for (size_t i = 0; i < REG_COUNT; i++) {
+        ctx->reg_used[i] = false;
     }
 
     return true;
