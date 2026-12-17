@@ -1,5 +1,6 @@
+#include <stdlib.h>
+
 #include "na16_codegen.h"
-#include "../../../../../../../msys64/mingw64/include/malloc.h"
 
 // TODO this shi sum weird ass hybrid of IR and this target or what not
 
