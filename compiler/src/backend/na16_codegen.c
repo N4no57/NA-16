@@ -37,7 +37,15 @@ typedef struct GenCTX {
     };
 } GenCTX;
 
-
+static const char *alIntructions[] = {
+    [IR_INSTRUCTION_ADD] = "add",
+    [IR_INSTRUCTION_SUBTRACT] = "sub",
+    [IR_INSTRUCTION_BITWISE_AND] = "and",
+    [IR_INSTRUCTION_BITWISE_OR] = "or",
+    [IR_INSTRUCTION_BITWISE_XOR] = "xor",
+    [IR_INSTRUCTION_LEFT_SHIFT] = "lsh",
+    [IR_INSTRUCTION_RIGHT_SHIFT] = "rsh",
+};
 
 static bool registers[REG_COUNT] = {0};
 static const char *register_names[REG_COUNT] = {
@@ -375,61 +383,18 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
         } return true;
         case IR_INSTRUCTION_BITWISE_NOT:
         case IR_INSTRUCTION_LOGICAL_NOT:
-            break;
-        case IR_INSTRUCTION_ADD: {
-            fprintf(ctx->output, "\n\t\tadd ");
-            emit_value(ctx, &inst->data.binary_instruction.result);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.lhs);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.rhs);
-        } return true;
-        case IR_INSTRUCTION_SUBTRACT: {
-            fprintf(ctx->output, "\n\t\tsub ");
-            emit_value(ctx, &inst->data.binary_instruction.result);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.lhs);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.rhs);
-        } return true;
         case IR_INSTRUCTION_MULTIPLY:
         case IR_INSTRUCTION_DIVIDE:
         case IR_INSTRUCTION_MODULO:
-            return true;
-        case IR_INSTRUCTION_BITWISE_AND: {
-            fprintf(ctx->output, "\n\t\tand ");
-            emit_value(ctx, &inst->data.binary_instruction.result);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.lhs);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.rhs);
-        } return true;
-        case IR_INSTRUCTION_BITWISE_OR: {
-            fprintf(ctx->output, "\n\t\tor ");
-            emit_value(ctx, &inst->data.binary_instruction.result);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.lhs);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.rhs);
-        } return true;
-        case IR_INSTRUCTION_BITWISE_XOR: {
-            fprintf(ctx->output, "\n\t\txor ");
-            emit_value(ctx, &inst->data.binary_instruction.result);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.lhs);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.rhs);
-        } return true;
-        case IR_INSTRUCTION_SHIFT_LEFT: {
-            fprintf(ctx->output, "\n\t\tlsh ");
-            emit_value(ctx, &inst->data.binary_instruction.result);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.lhs);
-            fprintf(ctx->output, ", ");
-            emit_value(ctx, &inst->data.binary_instruction.rhs);
-        } return true;
+            break;
+        case IR_INSTRUCTION_ADD: 
+        case IR_INSTRUCTION_SUBTRACT:
+        case IR_INSTRUCTION_BITWISE_AND:
+        case IR_INSTRUCTION_BITWISE_OR:
+        case IR_INSTRUCTION_BITWISE_XOR:
+        case IR_INSTRUCTION_SHIFT_LEFT:
         case IR_INSTRUCTION_SHIFT_RIGHT: {
-            fprintf(ctx->output, "\n\t\trsh ");
+            fprintf(ctx->output, "\n\t\t%s ", alInstructions[inst->kind]);
             emit_value(ctx, &inst->data.binary_instruction.result);
             fprintf(ctx->output, ", ");
             emit_value(ctx, &inst->data.binary_instruction.lhs);
