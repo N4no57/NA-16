@@ -12,6 +12,7 @@ typedef enum IRValueKind {
 
     // value
     IR_VALUE_INTEGER_CONSTANT,
+    IR_VALUE_FLOATING_POINT,
 
     // label
     IR_VALUE_LABEL,

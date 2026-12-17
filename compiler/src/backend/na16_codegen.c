@@ -8,28 +8,17 @@
 // R4-R6 callee saved
 // R7 scratch
 
+typedef struct GenCTX {
+    // struct {
+    //
+    // } function;
+
+    FILE *output;
+} genCTX;
+
 static void leave_function(FILE *output) {
     fprintf(output, "\t\tmov rsp, rbp\n");
     fprintf(output, "\t\tpop rbp\n");
-}
-
-static bool emit_return(FILE *output, const IRInstruction *inst) {
-    if (!inst->data.return_instruction.has_value) {
-        fprintf(output, "\t\tret\n");
-        return true;
-    }
-
-    const IRValue *value = &inst->data.return_instruction.value;
-
-
-    if (value->kind == IR_VALUE_TEMPORARY) {
-        fprintf(output, "\t\tmov r0, %%%llu\n", (uint64_t)value->data.temporary);
-    } else {
-        fprintf(output, "\t\tmov r0, %llu\n", (uint64_t)value->data.integer_constant);
-    }
-
-    fprintf(output, "\t\tret\n");
-    return true;
 }
 
 static bool emit_value(FILE *output, const IRValue *value) {
@@ -45,6 +34,23 @@ static bool emit_value(FILE *output, const IRValue *value) {
     }
 
     return false;
+}
+
+static bool emit_return(FILE *output, const IRInstruction *inst) {
+    if (!inst->data.return_instruction.has_value) {
+        leave_function(output);
+        fprintf(output, "\t\tret\n");
+        return true;
+    }
+
+    const IRValue *value = &inst->data.return_instruction.value;
+
+    fprintf(output, "\t\tmov r0, ");
+    emit_value(output, value);
+    fprintf(output, "\n");
+    leave_function(output);
+    fprintf(output, "\t\tret\n");
+    return true;
 }
 
 static bool emit_instruction(FILE *output, const IRInstruction *inst) {
@@ -77,9 +83,9 @@ static bool emit_instruction(FILE *output, const IRInstruction *inst) {
         case IR_INSTRUCTION_JUMP:
         case IR_INSTRUCTION_BRANCH:
         case IR_INSTRUCTION_CALL:
-        case IR_INSTRUCTION_RETURN:
             break;
-            // return emit_return(output, inst);
+        case IR_INSTRUCTION_RETURN:
+            return emit_return(output, inst);
     }
 
     return true;
@@ -101,6 +107,14 @@ static bool emit_function(FILE *output, const IRFunction *function) {
 
     // calculate stack sub amount
     size_t stack_size = 0;
+    {
+        IRBasicBlock *block = function->blocks.data;
+        const IRInstruction *inst = (IRInstruction *)block->instructions.data;
+        while (inst->kind == IR_INSTRUCTION_ALLOCATE) {
+            stack_size += 2;
+            vector_remove(&block->instructions, 0, nullptr);
+        }
+    }
 
     fprintf(output, "%s:\n", function->name);
     {
