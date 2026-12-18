@@ -213,7 +213,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
             stack_size += ctype_size(inst->data.allocate_instruction.type, ctx->target);
             StackAlloc alloc = {
                 .id = inst->data.allocate_instruction.address.data.temporary,
-                .offset = stack_size
+                .offset = (i64)stack_size
             };
 
             vector_push(&ctx->stack, &alloc);

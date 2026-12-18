@@ -3,24 +3,22 @@
 
 #include "../ir/ir.h"
 
+typedef struct RegAllocSpace {
+    IRBlockID rpo;
+    size_t instruction;
+} RegAllocSpace;
+
 typedef struct RegAlloc {
-    struct {
-        IRBlockID rpo;
-        size_t instruction;
-    } start;
-
-    struct {
-        IRBlockID rpo;
-        size_t instruction;
-    } end;
-
+    RegAllocSpace start;
+    RegAllocSpace end;
     IRValueID temp;
     int r;
+    bool fixed;
 } RegAlloc;
 
 typedef struct StackAlloc {
     IRValueID id;
-    size_t offset; // start pos relative to bp
+    i64 offset; // start pos relative to bp
 } StackAlloc;
 
 typedef struct GenCTX GenCTX;

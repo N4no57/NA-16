@@ -4,7 +4,19 @@
 #include "register_system.h"
 #include "na16_codegen.h"
 
-static bool registers[REG_COUNT] = {0};
+typedef struct FixedSpace {
+    RegAllocSpace start;
+    RegAllocSpace end;
+
+    IRValueID vreg;
+} FixedSpace;
+
+typedef struct Register {
+    Vector fixed_allocations; // RegAllocSpace
+    bool currently_allocated;
+} Register;
+
+static Register registers[REG_COUNT] = {0};
 static const char *register_names[REG_COUNT] = {
     "r0",
     "r1",
@@ -16,26 +28,96 @@ static const char *register_names[REG_COUNT] = {
     "r6",
 };
 
-static int scratch_alloc() {
-    for (int i = 0; i < REG_COUNT; i++) {
-        if (registers[i] == false) {
-            registers[i] = true;
-            return i;
+static bool position_before(RegAllocSpace a, RegAllocSpace b) {
+    return a.rpo < b.rpo || (a.rpo == b.rpo && a.instruction < b.instruction);
+}
+
+static bool position_before_equal(RegAllocSpace a, RegAllocSpace b) {
+    return position_before(a, b) || (a.rpo == b.rpo && a.instruction == b.instruction);
+}
+
+static FixedSpace *get_fs_alloc(const IRValueID vreg, const int reg) {
+    FixedSpace *fs = registers[reg].fixed_allocations.data;
+
+    for (size_t i = 0; i < registers[reg].fixed_allocations.length; i++) {
+        if (fs[i].vreg != vreg) continue;
+
+        return &fs[i];
+    }
+
+    return nullptr;
+}
+
+static void check_fixed_alloc(const RegAllocSpace *start, const IRValueID vreg, const int reg) {
+    FixedSpace *alloc = get_fs_alloc(vreg, reg);
+
+    if (alloc) {
+        if (position_before(*start, alloc->start)) {
+            alloc->start = *start;
         }
+
+        if (position_before(alloc->end, *start)) {
+            alloc->end = *start;
+        }
+
+        return;
+    }
+
+    const FixedSpace new_alloc = {
+        .start = *start,
+        .end = *start,
+        .vreg = vreg
+    };
+
+    vector_push(&registers[reg].fixed_allocations, &new_alloc);
+}
+
+static bool interferes_with_fixed_alloc(const RegAlloc *alloc, const int reg) {
+    const FixedSpace *fs = registers[reg].fixed_allocations.data;
+
+    for (size_t i = 0; i < registers[reg].fixed_allocations.length; i++) {
+        if (fs[i].vreg != alloc->temp) continue;
+        if (position_before(alloc->end, fs[i].start)) continue;
+        if (position_before(alloc->start, fs[i].end)) continue;
+
+        return true;
+    }
+
+    return false;
+}
+
+static int scratch_alloc(const RegAlloc *alloc) {
+    for (int i = 0; i < REG_COUNT; i++) {
+        if (interferes_with_fixed_alloc(alloc, i))
+            continue;
+
+        if (registers[i].currently_allocated == true)
+            continue;
+
+        registers[i].currently_allocated = true;
+        return i;
     }
     return -1;
 }
 
+static int reg_alloc(const RegAlloc *alloc) {
+    if (alloc->fixed) {
+        return alloc->r;
+    }
+
+    return scratch_alloc(alloc);
+}
+
 static void scratch_free(const int r) {
     if (r < 0) return;
-    if (r > 7) return;
+    if (r >= REG_COUNT) return;
 
-    registers[r] = false;
+    registers[r].currently_allocated = false;
 }
 
 const char *scratch_name(const int r) {
     if (r < 0) return nullptr;
-    if (r > 7) return nullptr;
+    if (r >= REG_COUNT) return nullptr;
 
     return register_names[r];
 }
@@ -134,20 +216,6 @@ static IRBlockID *rpo(GenCTX *ctx) {
     return result;
 }
 
-static bool position_before(
-    IRBlockID ar, size_t ai,
-    IRBlockID br, size_t bi
-) {
-    return ar < br || (ar == br && ai < bi);
-}
-
-static bool position_before_equal(
-    IRBlockID ar, size_t ai,
-    IRBlockID br, size_t bi
-) {
-    return ar < br || (ar == br && ai < bi) || (ar == br && ai == bi);
-}
-
 static void sort_reg_allocs(const Vector *allocs) {
     if (allocs->length == 0) return;
 
@@ -157,7 +225,7 @@ static void sort_reg_allocs(const Vector *allocs) {
     for (size_t i = 0; i < allocs->length - 1; i++) {
         swapped = false;
         for (size_t j = 0; j < allocs->length - i - 1; j++) {
-            if (position_before(data[j].start.rpo, data[j].start.instruction, data[j + 1].start.rpo, data[j + 1].start.instruction)) continue;
+            if (position_before(data[j].start, data[j + 1].start)) continue;
 
             const RegAlloc tmp = data[j];
             data[j] = data[j + 1];
@@ -174,14 +242,12 @@ static void check_alloc(GenCTX *ctx, const IRBlockID block, const size_t inst_id
     const int res = get_allocation(&ctx->registers, &alloc, value);
 
     if (res == 0) {
-        if (position_before(block, inst_idx,
-                    alloc->start.rpo, alloc->start.instruction)) {
+        if (position_before((RegAllocSpace){block, inst_idx}, alloc->start)) {
             alloc->start.rpo = block;
             alloc->start.instruction = inst_idx;
         }
 
-        if (position_before(alloc->end.rpo, alloc->end.instruction,
-                            block, inst_idx)) {
+        if (position_before(alloc->end, (RegAllocSpace){block, inst_idx})) {
             alloc->end.rpo = block;
             alloc->end.instruction = inst_idx;
         }
@@ -206,6 +272,8 @@ static void check_alloc(GenCTX *ctx, const IRBlockID block, const size_t inst_id
 }
 
 void allocate_register(GenCTX *ctx) {
+    vector_init(&registers->fixed_allocations, sizeof(FixedSpace));
+
     IRBlockID *rpo_blocks = rpo(ctx);
     // make new list that uses the block as the idk and the rpo blocks as the value
     IRBlockID *rpo_idx = malloc(ctx->function->blocks.length * sizeof(IRBlockID));
@@ -220,23 +288,21 @@ void allocate_register(GenCTX *ctx) {
     // function param beyatch
     for (size_t i = 0; i < ctx->function->parameters.length; i++) {
         const IRDeclaration *param = (IRDeclaration *)ctx->function->parameters.data + i;
-
-        const RegAlloc new_alloc = {
-            .start = {
-                .rpo = rpo_idx[0],
-                .instruction = 0
-            },
-            .end = {
-                .rpo = rpo_idx[0],
-                .instruction = 0
-            },
-            .temp = param->value.data.temporary,
-            .r = (int)i
+        const RegAllocSpace space = {
+            .rpo = rpo_idx[0],
+            .instruction = 0
         };
 
-        vector_push(&ctx->registers, &new_alloc);
+        check_fixed_alloc(&space, param->value.data.temporary, (int)i);
+        check_alloc(ctx, rpo_idx[0], 0, param->value.data.temporary);
+
+        RegAlloc *alloc;
+        get_allocation(&ctx->registers, &alloc, param->value.data.temporary);
+        alloc->fixed = true;
+        alloc->r = (int)i;
     }
 
+    // TODO make this create fix allocations since that will be necessary
     for (IRBlockID i = 0; i < ctx->function->blocks.length; i++) {
         const IRBasicBlock *block = (IRBasicBlock *)ctx->function->blocks.data + i;
         for (size_t j = 0; j < block->instructions.length; j++) {
@@ -290,8 +356,10 @@ void allocate_register(GenCTX *ctx) {
                 case IR_INSTRUCTION_CAST:
                 case IR_INSTRUCTION_JUMP:
                 case IR_INSTRUCTION_BRANCH:
-                case IR_INSTRUCTION_CALL:
                     break;
+                case IR_INSTRUCTION_CALL: {
+
+                } break;
                 case IR_INSTRUCTION_RETURN: {
                     if (!instruction->data.return_instruction.has_value) break;
                     if (instruction->data.return_instruction.value.kind != IR_VALUE_TEMPORARY) break;
@@ -318,7 +386,7 @@ void allocate_register(GenCTX *ctx) {
 
         // the old and weak must PERISH
         for (size_t j = 0; j < active.length;) {
-            if (position_before_equal(active_list[j]->end.rpo, active_list[j]->end.instruction, cur->start.rpo, cur->start.instruction)) {
+            if (position_before_equal(active_list[j]->end, cur->start)) {
                 scratch_free(active_list[j]->r);
                 vector_swap_remove(&active, j, nullptr);
             } else {
@@ -326,7 +394,7 @@ void allocate_register(GenCTX *ctx) {
             }
         }
 
-        const int r = scratch_alloc();
+        const int r = reg_alloc(cur);
 
         if (r != -1) {
             cur->r = r;
@@ -336,6 +404,6 @@ void allocate_register(GenCTX *ctx) {
         }
     }
 
-    memset(registers, false, REG_COUNT * sizeof(bool));
+    memset(registers, false, REG_COUNT * sizeof(Register));
     vector_destroy(&active);
 }
