@@ -1215,7 +1215,7 @@ Error parse_type_specifier(Parser *p, DeclarationSpecifiers *spec) {
     const TypeSpecifier specifier = type_specifier_converter[tok->kind];
 
     if (spec->type_specifiers & specifier &&
-        (spec->type_specifiers & TYPE_SPEC_LONG && spec->long_count >= 2) != specifier
+        spec->type_specifiers & TYPE_SPEC_LONG && spec->long_count >= 2
     ) {
         return ERROR_INTERNAL; // TODO error
     }
