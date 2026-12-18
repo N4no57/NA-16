@@ -64,4 +64,6 @@ bool ctype_is_arithmetic(const CType *type);
 bool ctype_is_scalar(const CType *type);
 bool ctype_is_complete(const CType *type);
 
+int ctype_get_target_width(const CType *type, const TargetInfo *target);
+
 #endif //NA_16_TYPE_H

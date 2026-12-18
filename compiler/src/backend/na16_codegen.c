@@ -12,6 +12,7 @@
 // R7 scratch
 
 #define REG_COUNT 8
+#define SCRATCH_REG (REG_COUNT - 4)
 
 typedef struct RegAlloc {
     struct {
@@ -41,8 +42,10 @@ typedef struct GenCTX {
     IRBasicBlock *block;
 
     struct {
-        bool reg_used[REG_COUNT];
+        bool reg_used[SCRATCH_REG];
     };
+
+    const TargetInfo *target;
 } GenCTX;
 
 static const char *alInstructions[] = {
@@ -73,20 +76,16 @@ static const char *branchInstructionUnsigned[] = {
     [IR_INSTRUCTION_LESS_EQUAL] = "jbe",
 };
 
-static bool registers[REG_COUNT] = {0};
-static const char *register_names[REG_COUNT] = {
-    "r0",
-    "r1",
-    "r2",
-    "r3",
+static bool registers[SCRATCH_REG] = {0};
+static const char *register_names[SCRATCH_REG] = {
+    "r7",
     "r4",
     "r5",
     "r6",
-    "r7",
 };
 
 static int scratch_alloc() {
-    for (int i = 0; i < REG_COUNT; i++) {
+    for (int i = 0; i < SCRATCH_REG; i++) {
         if (registers[i] == false) {
             registers[i] = true;
             return i;
@@ -378,7 +377,7 @@ static void allocate_register(GenCTX *ctx) {
 
     Vector active = {0};
     vector_init(&active, sizeof(RegAlloc *));
-    vector_reserve(&active, REG_COUNT);
+    vector_reserve(&active, SCRATCH_REG);
 
     for (IRBlockID i = 0; i < ctx->registers.length; i++) {
         const RegAlloc **active_list = active.data;
@@ -405,14 +404,14 @@ static void allocate_register(GenCTX *ctx) {
         }
     }
 
-    memset(registers, false, REG_COUNT * sizeof(bool));
+    memset(registers, false, SCRATCH_REG * sizeof(bool));
     vector_destroy(&active);
 }
 
 static void leave_function(GenCTX *ctx) {
-    if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpop r6");
-    if (ctx->reg_used[4]) fprintf(ctx->output, "\n\t\tpop r5");
-    if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpop r4");
+    if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpop r6");
+    if (ctx->reg_used[2]) fprintf(ctx->output, "\n\t\tpop r5");
+    if (ctx->reg_used[1]) fprintf(ctx->output, "\n\t\tpop r4");
     fprintf(ctx->output, "\n\t\tmov sp, bp");
     fprintf(ctx->output, "\n\t\tpop bp");
 }
@@ -551,6 +550,7 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
             break;
         case IR_INSTRUCTION_RETURN:
             return emit_return(ctx, inst);
+        default: break;
     }
 
     return true;
@@ -585,7 +585,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
         const IRBasicBlock *block = function->blocks.data;
         const IRInstruction *inst = block->instructions.data;
         while (inst->kind == IR_INSTRUCTION_ALLOCATE) {
-            stack_size += 2;
+            stack_size += ctype_size(inst->data.allocate_instruction.type, ctx->target);
             StackAlloc alloc = {
                 .id = inst->data.allocate_instruction.address.data.temporary,
                 .offset = stack_size
@@ -598,7 +598,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
 
     fprintf(ctx->output, "\n%s:", function->name);
     {
-        IRBasicBlock *block = (IRBasicBlock *)function->blocks.data;
+        IRBasicBlock *block = function->blocks.data;
         fprintf(ctx->output, "\n\t.%s_L%d:", function->name, block->id);
         fprintf(ctx->output, "\n\t\tpush bp");
         fprintf(ctx->output, "\n\t\tmov bp, sp");
@@ -608,9 +608,9 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
             fprintf(ctx->output, "\n\t\tmov sp, r7");
         }
 
-        if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpush r4");
-        if (ctx->reg_used[4]) fprintf(ctx->output, "\n\t\tpush r5");
-        if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpush r6");
+        if (ctx->reg_used[1]) fprintf(ctx->output, "\n\t\tpush r4");
+        if (ctx->reg_used[2]) fprintf(ctx->output, "\n\t\tpush r5");
+        if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpush r6");
 
         ctx->block = block;
         if (!emit_basic_block(ctx)) return false;
@@ -623,7 +623,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
         if (!emit_basic_block(ctx)) return false;
     }
 
-    memset(ctx->reg_used, false, REG_COUNT * sizeof(bool));
+    memset(ctx->reg_used, false, SCRATCH_REG * sizeof(bool));
     return true;
 }
 
@@ -634,7 +634,8 @@ bool na16_emit_module(FILE *output, const IRModule *module, const TargetInfo *ta
         .output = output,
         .function = nullptr,
         .block = nullptr,
-        .reg_used = {0}
+        .reg_used = {0},
+        .target = target
     };
 
     // TODO handle globals and static an all that shi
