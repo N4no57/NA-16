@@ -27,8 +27,14 @@ typedef struct RegAlloc {
     int r;
 } RegAlloc;
 
+typedef struct StackAlloc {
+    IRValueID id;
+    size_t offset; // start pos relative to bp
+} StackAlloc;
+
 typedef struct GenCTX {
-    Vector registers; // RegAlloc
+    Vector registers;   // RegAlloc
+    Vector stack;       // StackAlloc
     FILE *output;
     IRFunction *function;
     IRBasicBlock *block;
@@ -38,14 +44,32 @@ typedef struct GenCTX {
     };
 } GenCTX;
 
-static const char *alIntructions[] = {
+static const char *alInstructions[] = {
     [IR_INSTRUCTION_ADD] = "add",
     [IR_INSTRUCTION_SUBTRACT] = "sub",
     [IR_INSTRUCTION_BITWISE_AND] = "and",
     [IR_INSTRUCTION_BITWISE_OR] = "or",
     [IR_INSTRUCTION_BITWISE_XOR] = "xor",
-    [IR_INSTRUCTION_LEFT_SHIFT] = "lsh",
-    [IR_INSTRUCTION_RIGHT_SHIFT] = "rsh",
+    [IR_INSTRUCTION_SHIFT_LEFT] = "lsh",
+    [IR_INSTRUCTION_SHIFT_RIGHT] = "rsh",
+};
+
+static const char *branchInstructionSigned[] = {
+    [IR_INSTRUCTION_EQUAL] = "je",
+    [IR_INSTRUCTION_NOT_EQUAL] = "jne",
+    [IR_INSTRUCTION_GREATER_THAN] = "jg",
+    [IR_INSTRUCTION_GREATER_EQUAL] = "jge",
+    [IR_INSTRUCTION_LESS_THAN] = "jl",
+    [IR_INSTRUCTION_LESS_EQUAL] = "jle",
+};
+
+static const char *branchInstructionUnsigned[] = {
+    [IR_INSTRUCTION_EQUAL] = "je",
+    [IR_INSTRUCTION_NOT_EQUAL] = "jne",
+    [IR_INSTRUCTION_GREATER_THAN] = "ja",
+    [IR_INSTRUCTION_GREATER_EQUAL] = "jae",
+    [IR_INSTRUCTION_LESS_THAN] = "jb",
+    [IR_INSTRUCTION_LESS_EQUAL] = "jbe",
 };
 
 static bool registers[REG_COUNT] = {0};
@@ -90,6 +114,20 @@ static int get_allocation(const Vector *allocations, RegAlloc **retval, const IR
         vector_get(allocations, i, &alloc);
         if (alloc.temp == id) {
             *retval = (RegAlloc *)allocations->data + i;
+            return 0;
+        }
+    }
+
+    *retval = nullptr;
+    return -1;
+}
+
+static int get_s_allocation(const Vector *allocations, StackAlloc **retval, const IRValueID id) {
+    for (size_t i = 0; i < allocations->length; i++) {
+        StackAlloc alloc;
+        vector_get(allocations, i, &alloc);
+        if (alloc.id == id) {
+            *retval = (StackAlloc *)allocations->data + i;
             return 0;
         }
     }
@@ -179,6 +217,8 @@ static bool position_before_equal(
 }
 
 static void sort_reg_allocs(const Vector *allocs) {
+    if (allocs->length == 0) return;
+
     RegAlloc *data = allocs->data;
     bool swapped = false;
 
@@ -272,7 +312,12 @@ static void allocate_register(GenCTX *ctx) {
                 case IR_INSTRUCTION_LESS_THAN:
                 case IR_INSTRUCTION_LESS_EQUAL:
                 case IR_INSTRUCTION_GREATER_THAN:
-                case IR_INSTRUCTION_GREATER_EQUAL:
+                case IR_INSTRUCTION_GREATER_EQUAL: {
+                    if (instruction->data.binary_instruction.lhs.kind == IR_VALUE_TEMPORARY)
+                        check_alloc(ctx, rpo_idx[i], j, instruction->data.binary_instruction.lhs.data.temporary);
+                    if (instruction->data.binary_instruction.rhs.kind == IR_VALUE_TEMPORARY)
+                        check_alloc(ctx, rpo_idx[i], j, instruction->data.binary_instruction.rhs.data.temporary);
+                } break;
                 case IR_INSTRUCTION_CAST:
                 case IR_INSTRUCTION_JUMP:
                 case IR_INSTRUCTION_BRANCH:
@@ -328,8 +373,8 @@ static void leave_function(GenCTX *ctx) {
     if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpop r6");
     if (ctx->reg_used[4]) fprintf(ctx->output, "\n\t\tpop r5");
     if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpop r4");
-    fprintf(ctx->output, "\n\t\tmov rsp, rbp");
-    fprintf(ctx->output, "\n\t\tpop rbp");
+    fprintf(ctx->output, "\n\t\tmov sp, bp");
+    fprintf(ctx->output, "\n\t\tpop bp");
 }
 
 static bool emit_value(GenCTX *ctx, const IRValue *value) {
@@ -338,7 +383,20 @@ static bool emit_value(GenCTX *ctx, const IRValue *value) {
             fprintf(ctx->output, "%llu", value->data.integer_constant);
         } return true;
         case IR_VALUE_TEMPORARY: {
-            fprintf(ctx->output, "%s", scratch_name(((RegAlloc *)ctx->registers.data + value->data.temporary)->r));
+            RegAlloc *alloc;
+            int res = get_allocation(&ctx->registers, &alloc, value->data.temporary);
+            if (res != -1) {
+                fprintf(ctx->output, "%s", scratch_name(alloc->r));
+                return true;
+            }
+
+            StackAlloc *stack_alloc;
+            res = get_s_allocation(&ctx->stack, &stack_alloc, value->data.temporary);
+
+            if (res != -1) {
+                fprintf(ctx->output, "bp - %zu", stack_alloc->offset);
+                return true;
+            }
         } return true;
         default:
             break;
@@ -357,8 +415,9 @@ static bool emit_return(GenCTX *ctx, const IRInstruction *inst) {
     const IRValue *value = &inst->data.return_instruction.value;
 
     if (
-        inst->data.return_instruction.value.kind == IR_VALUE_TEMPORARY &&
-        ((RegAlloc *)ctx->registers.data + value->data.temporary)->r != 0
+        (inst->data.return_instruction.value.kind == IR_VALUE_TEMPORARY &&
+        ((RegAlloc *)ctx->registers.data + value->data.temporary)->r != 0) ||
+        inst->data.return_instruction.value.kind != IR_VALUE_TEMPORARY
     ) {
         fprintf(ctx->output, "\n\t\tmov r0, ");
         emit_value(ctx, value);
@@ -372,8 +431,21 @@ static bool emit_return(GenCTX *ctx, const IRInstruction *inst) {
 static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
     switch (inst->kind) {
         case IR_INSTRUCTION_CONSTANT:
-        case IR_INSTRUCTION_LOAD:
-        case IR_INSTRUCTION_STORE:
+            break;
+        case IR_INSTRUCTION_LOAD: {
+            fprintf(ctx->output, "\n\t\tmov ");
+            emit_value(ctx, &inst->data.load_instruction.result);
+            fprintf(ctx->output, ", [");
+            emit_value(ctx, &inst->data.load_instruction.address);
+            fprintf(ctx->output, "]");
+        } return true;
+        case IR_INSTRUCTION_STORE: {
+            fprintf(ctx->output, "\n\t\tmov ");
+            fprintf(ctx->output, "[");
+            emit_value(ctx, &inst->data.store_instruction.address);
+            fprintf(ctx->output, "], ");
+            emit_value(ctx, &inst->data.store_instruction.value);
+        } return true;
         case IR_INSTRUCTION_ADDRESS:
             break;
         case IR_INSTRUCTION_NEGATE: {
@@ -407,10 +479,28 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
         case IR_INSTRUCTION_LESS_THAN:
         case IR_INSTRUCTION_LESS_EQUAL:
         case IR_INSTRUCTION_GREATER_THAN:
-        case IR_INSTRUCTION_GREATER_EQUAL:
+        case IR_INSTRUCTION_GREATER_EQUAL:{
+            fprintf(ctx->output, "\n\t\tcmp ");
+            emit_value(ctx, &inst->data.binary_instruction.lhs);
+            fprintf(ctx->output, ", ");
+            emit_value(ctx, &inst->data.binary_instruction.rhs);
+        }
         case IR_INSTRUCTION_CAST:
-        case IR_INSTRUCTION_JUMP:
-        case IR_INSTRUCTION_BRANCH:
+        case IR_INSTRUCTION_JUMP: {
+            fprintf(ctx->output, "\n\t\tjmp ");
+            fprintf(ctx->output, ".%s_L%d", ctx->function->name, inst->data.jump_instruction.target);
+        } break;
+        case IR_INSTRUCTION_BRANCH: {
+            // assume always preceded by cmp inst
+            const size_t inst_idx = ((u64)inst - (u64)ctx->block->instructions.data) / sizeof(IRInstruction);
+            IRInstruction *cmp = (IRInstruction *)ctx->block->instructions.data + inst_idx - 1;
+            fprintf(ctx->output, "\n\t\t%s ", branchInstructionSigned[cmp->kind]);
+            fprintf(ctx->output, ".%s_L%d", ctx->function->name, inst->data.branch_instruction.true_target);
+
+            if (inst->data.branch_instruction.false_target == ctx->block->id + 1) break;
+            fprintf(ctx->output, "\n\t\tjmp ");
+            fprintf(ctx->output, ".%s_L%d", ctx->function->name, inst->data.branch_instruction.false_target);
+        } break;
         case IR_INSTRUCTION_CALL:
             break;
         case IR_INSTRUCTION_RETURN:
@@ -420,9 +510,9 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
     return true;
 }
 
-static bool emit_basic_block(GenCTX *ctx, const IRBasicBlock *block) {
-    for (size_t i = 0; i < block->instructions.length; i++) {
-        if (!emit_instruction(ctx, &((IRInstruction *)block->instructions.data)[i])) return false;
+static bool emit_basic_block(GenCTX *ctx) {
+    for (size_t i = 0; i < ctx->block->instructions.length; i++) {
+        if (!emit_instruction(ctx, &((IRInstruction *)ctx->block->instructions.data)[i])) return false;
     }
 
     return true;
@@ -443,33 +533,48 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
     }
 
     // calculate stack sub amount
+    vector_init(&ctx->stack, sizeof(StackAlloc));
     size_t stack_size = 0;
     {
         IRBasicBlock *block = function->blocks.data;
         const IRInstruction *inst = (IRInstruction *)block->instructions.data;
         while (inst->kind == IR_INSTRUCTION_ALLOCATE) {
             stack_size += 2;
+            StackAlloc alloc = {
+                .id = inst->data.allocate_instruction.address.data.temporary,
+                .offset = stack_size
+            };
+
+            vector_push(&ctx->stack, &alloc);
             vector_remove(&block->instructions, 0, nullptr);
         }
     }
 
     fprintf(ctx->output, "\n%s:", function->name);
     {
-        const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data;
+        IRBasicBlock *block = (IRBasicBlock *)function->blocks.data;
         fprintf(ctx->output, "\n\t.%s_L%d:", function->name, block->id);
-        fprintf(ctx->output, "\n\t\tpush rbp");
-        fprintf(ctx->output, "\n\t\tmov rbp, rsp");
-        if (stack_size > 0) fprintf(ctx->output, "\n\t\tsub rsp, rsp, %zu\n", stack_size);
+        fprintf(ctx->output, "\n\t\tpush bp");
+        fprintf(ctx->output, "\n\t\tmov bp, sp");
+        if (stack_size > 0) {
+            fprintf(ctx->output, "\n\t\tmov r7, sp");
+            fprintf(ctx->output, "\n\t\tsub r7, r7, %zu", stack_size);
+            fprintf(ctx->output, "\n\t\tmov sp, r7");
+        }
+
         if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpush r4");
         if (ctx->reg_used[4]) fprintf(ctx->output, "\n\t\tpush r5");
         if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpush r6");
-        if (!emit_basic_block(ctx, block)) return false;
+
+        ctx->block = block;
+        if (!emit_basic_block(ctx)) return false;
     }
 
     for (size_t i = 1; i < function->blocks.length; i++) {
-        const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
-        fprintf(ctx->output, "\t.%s_L%d:\n", function->name, block->id);
-        if (!emit_basic_block(ctx, block)) return false;
+        IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
+        fprintf(ctx->output, "\n\t.%s_L%d:", function->name, block->id);
+        ctx->block = block;
+        if (!emit_basic_block(ctx)) return false;
     }
 
     for (size_t i = 0; i < REG_COUNT; i++) {

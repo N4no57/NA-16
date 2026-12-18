@@ -131,16 +131,14 @@ static const TargetInfo na16_target = {
 
 #undef INTEGER_LAYOUT
 
-const TargetInfo *target_na16(void)
-{
+const TargetInfo *target_na16(void) {
     return &na16_target;
 }
 
 const TargetIntegerLayout *target_get_integer(
     const TargetInfo *target,
     TargetIntegerKind kind
-)
-{
+) {
     if (target == nullptr) {
         return nullptr;
     }
@@ -155,8 +153,7 @@ const TargetIntegerLayout *target_get_integer(
 const TargetFloatingLayout *target_get_floating(
     const TargetInfo *target,
     TargetFloatingKind kind
-)
-{
+) {
     if (target == nullptr) {
         return nullptr;
     }
@@ -172,8 +169,7 @@ static bool report_validation_error(
     char *buffer,
     size_t buffer_size,
     const char *message
-)
-{
+) {
     if (buffer != nullptr && buffer_size > 0) {
         snprintf(buffer, buffer_size, "%s", message);
     }
@@ -185,8 +181,7 @@ bool target_validate(
     const TargetInfo *target,
     char *error_buffer,
     size_t error_buffer_size
-)
-{
+) {
     if (target == nullptr) {
         return report_validation_error(
             error_buffer,
