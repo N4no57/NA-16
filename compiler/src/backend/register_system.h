@@ -25,6 +25,9 @@ typedef struct StackAlloc {
 
 typedef struct GenCTX GenCTX;
 
+int get_allocation(const Vector *allocations, RegAlloc **retval, IRValueID id);
+int get_s_allocation(const Vector *allocations, StackAlloc **retval, IRValueID id);
+
 const char *scratch_name(int r);
 void allocate_register(GenCTX *ctx);
 

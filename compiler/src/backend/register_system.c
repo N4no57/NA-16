@@ -36,7 +36,7 @@ const char *scratch_name(const int r) {
     return register_names[r];
 }
 
-static int get_allocation(const Vector *allocations, RegAlloc **retval, const IRValueID id) {
+int get_allocation(const Vector *allocations, RegAlloc **retval, const IRValueID id) {
     for (size_t i = 0; i < allocations->length; i++) {
         RegAlloc alloc;
         vector_get(allocations, i, &alloc);
@@ -50,7 +50,7 @@ static int get_allocation(const Vector *allocations, RegAlloc **retval, const IR
     return -1;
 }
 
-static int get_s_allocation(const Vector *allocations, StackAlloc **retval, const IRValueID id) {
+int get_s_allocation(const Vector *allocations, StackAlloc **retval, const IRValueID id) {
     for (size_t i = 0; i < allocations->length; i++) {
         StackAlloc alloc;
         vector_get(allocations, i, &alloc);
@@ -155,7 +155,7 @@ static void sort_reg_allocs(const Vector *allocs) {
         for (size_t j = 0; j < allocs->length - i - 1; j++) {
             if (position_before(data[j].start.rpo, data[j].start.instruction, data[j + 1].start.rpo, data[j + 1].start.instruction)) continue;
 
-            RegAlloc tmp = data[j];
+            const RegAlloc tmp = data[j];
             data[j] = data[j + 1];
             data[j + 1] = tmp;
             swapped = true;

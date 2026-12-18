@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "na16_codegen.h"
+#include "register_system.h"
 
 static const char *alInstructions[] = {
     [IR_INSTRUCTION_ADD] = "add",
