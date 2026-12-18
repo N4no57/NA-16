@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 
 #include "na16_codegen.h"
 
@@ -225,7 +226,7 @@ static void sort_reg_allocs(const Vector *allocs) {
     for (size_t i = 0; i < allocs->length - 1; i++) {
         swapped = false;
         for (size_t j = 0; j < allocs->length - i - 1; j++) {
-            if (position_before(data[j].start.rpo, data[j].start.instruction, data[i].start.rpo, data[i].start.instruction)) continue;
+            if (position_before(data[j].start.rpo, data[j].start.instruction, data[j + 1].start.rpo, data[j + 1].start.instruction)) continue;
 
             RegAlloc tmp = data[j];
             data[j] = data[j + 1];
@@ -242,8 +243,18 @@ static void check_alloc(GenCTX *ctx, const IRBlockID block, const size_t inst_id
     const int res = get_allocation(&ctx->registers, &alloc, value);
 
     if (res == 0) {
-        alloc->end.rpo = block;
-        alloc->end.instruction = inst_idx;
+        if (position_before(block, inst_idx,
+                    alloc->start.rpo, alloc->start.instruction)) {
+            alloc->start.rpo = block;
+            alloc->start.instruction = inst_idx;
+        }
+
+        if (position_before(alloc->end.rpo, alloc->end.instruction,
+                            block, inst_idx)) {
+            alloc->end.rpo = block;
+            alloc->end.instruction = inst_idx;
+        }
+
         return;
     }
 
@@ -275,6 +286,26 @@ static void allocate_register(GenCTX *ctx) {
     free(rpo_blocks); rpo_blocks = nullptr;
     vector_init(&ctx->registers, sizeof(RegAlloc));
 
+    // function param beyatch
+    for (size_t i = 0; i < ctx->function->parameters.length; i++) {
+        const IRDeclaration *param = (IRDeclaration *)ctx->function->parameters.data + i;
+
+        const RegAlloc new_alloc = {
+            .start = {
+                .rpo = rpo_idx[0],
+                .instruction = 0
+            },
+            .end = {
+                .rpo = rpo_idx[0],
+                .instruction = 0
+            },
+            .temp = param->value.data.temporary,
+            .r = (int)i
+        };
+
+        vector_push(&ctx->registers, &new_alloc);
+    }
+
     for (IRBlockID i = 0; i < ctx->function->blocks.length; i++) {
         const IRBasicBlock *block = (IRBasicBlock *)ctx->function->blocks.data + i;
         for (size_t j = 0; j < block->instructions.length; j++) {
@@ -283,8 +314,15 @@ static void allocate_register(GenCTX *ctx) {
 
             switch (instruction->kind) {
                 case IR_INSTRUCTION_CONSTANT:
-                case IR_INSTRUCTION_LOAD:
-                case IR_INSTRUCTION_STORE:
+                    break;
+                case IR_INSTRUCTION_LOAD: {
+                    if (instruction->data.load_instruction.result.kind != IR_VALUE_TEMPORARY) break;
+                    check_alloc(ctx, rpo_idx[i], j, instruction->data.load_instruction.result.data.temporary);
+                } break;
+                case IR_INSTRUCTION_STORE: {
+                    if (instruction->data.store_instruction.value.kind != IR_VALUE_TEMPORARY) break;
+                    check_alloc(ctx, rpo_idx[i], j, instruction->data.store_instruction.value.data.temporary);
+                } break;
                 case IR_INSTRUCTION_ADDRESS:
                 case IR_INSTRUCTION_NEGATE:
                 case IR_INSTRUCTION_BITWISE_NOT:
@@ -343,13 +381,14 @@ static void allocate_register(GenCTX *ctx) {
     vector_reserve(&active, REG_COUNT);
 
     for (IRBlockID i = 0; i < ctx->registers.length; i++) {
+        const RegAlloc **active_list = active.data;
         RegAlloc *data = ctx->registers.data;
         RegAlloc *cur = &data[i];
 
         // the old and weak must PERISH
         for (size_t j = 0; j < active.length;) {
-            if (position_before_equal(data[j].start.rpo, data[j].start.instruction, cur->start.rpo, cur->start.instruction)) {
-                scratch_free(data[j].r);
+            if (position_before_equal(active_list[j]->end.rpo, active_list[j]->end.instruction, cur->start.rpo, cur->start.instruction)) {
+                scratch_free(active_list[j]->r);
                 vector_swap_remove(&active, j, nullptr);
             } else {
                 j++;
@@ -366,6 +405,7 @@ static void allocate_register(GenCTX *ctx) {
         }
     }
 
+    memset(registers, false, REG_COUNT * sizeof(bool));
     vector_destroy(&active);
 }
 
@@ -397,7 +437,7 @@ static bool emit_value(GenCTX *ctx, const IRValue *value) {
                 fprintf(ctx->output, "bp - %zu", stack_alloc->offset);
                 return true;
             }
-        } return true;
+        } return false;
         default:
             break;
     }
@@ -414,9 +454,13 @@ static bool emit_return(GenCTX *ctx, const IRInstruction *inst) {
 
     const IRValue *value = &inst->data.return_instruction.value;
 
+    RegAlloc *alloc;
+    get_allocation(&ctx->registers, &alloc, value->data.temporary);
+
     if (
-        (inst->data.return_instruction.value.kind == IR_VALUE_TEMPORARY &&
-        ((RegAlloc *)ctx->registers.data + value->data.temporary)->r != 0) ||
+        (alloc &&
+        inst->data.return_instruction.value.kind == IR_VALUE_TEMPORARY &&
+        alloc->r != 0) ||
         inst->data.return_instruction.value.kind != IR_VALUE_TEMPORARY
     ) {
         fprintf(ctx->output, "\n\t\tmov r0, ");
@@ -431,6 +475,7 @@ static bool emit_return(GenCTX *ctx, const IRInstruction *inst) {
 static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
     switch (inst->kind) {
         case IR_INSTRUCTION_CONSTANT:
+        case IR_INSTRUCTION_ALLOCATE:
             break;
         case IR_INSTRUCTION_LOAD: {
             fprintf(ctx->output, "\n\t\tmov ");
@@ -484,8 +529,9 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
             emit_value(ctx, &inst->data.binary_instruction.lhs);
             fprintf(ctx->output, ", ");
             emit_value(ctx, &inst->data.binary_instruction.rhs);
-        }
+        } break;
         case IR_INSTRUCTION_CAST:
+            break;
         case IR_INSTRUCTION_JUMP: {
             fprintf(ctx->output, "\n\t\tjmp ");
             fprintf(ctx->output, ".%s_L%d", ctx->function->name, inst->data.jump_instruction.target);
@@ -527,7 +573,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
     allocate_register(ctx);
 
     for (size_t i = 0; i < ctx->registers.length; i++) {
-        RegAlloc *alloc = ctx->registers.data;
+        const RegAlloc *alloc = (RegAlloc *)ctx->registers.data + i;
         if (alloc->r < 0) continue;
         ctx->reg_used[alloc->r] = true;
     }
@@ -536,8 +582,8 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
     vector_init(&ctx->stack, sizeof(StackAlloc));
     size_t stack_size = 0;
     {
-        IRBasicBlock *block = function->blocks.data;
-        const IRInstruction *inst = (IRInstruction *)block->instructions.data;
+        const IRBasicBlock *block = function->blocks.data;
+        const IRInstruction *inst = block->instructions.data;
         while (inst->kind == IR_INSTRUCTION_ALLOCATE) {
             stack_size += 2;
             StackAlloc alloc = {
@@ -546,7 +592,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
             };
 
             vector_push(&ctx->stack, &alloc);
-            vector_remove(&block->instructions, 0, nullptr);
+            inst++;
         }
     }
 
@@ -577,10 +623,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
         if (!emit_basic_block(ctx)) return false;
     }
 
-    for (size_t i = 0; i < REG_COUNT; i++) {
-        ctx->reg_used[i] = false;
-    }
-
+    memset(ctx->reg_used, false, REG_COUNT * sizeof(bool));
     return true;
 }
 
