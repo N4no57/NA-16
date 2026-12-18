@@ -12,7 +12,6 @@
 // R4-R6 callee saved
 // R7 scratch
 #define REG_COUNT 8
-#define SCRATCH_REG (REG_COUNT - 4)
 
 typedef struct GenCTX {
     Vector registers;   // RegAlloc
@@ -22,7 +21,7 @@ typedef struct GenCTX {
     IRBasicBlock *block;
 
     struct {
-        bool reg_used[SCRATCH_REG];
+        bool reg_used[REG_COUNT];
     };
 
     const TargetInfo *target;

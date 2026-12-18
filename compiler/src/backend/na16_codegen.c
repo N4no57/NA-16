@@ -33,9 +33,9 @@ static const char *branchInstructionUnsigned[] = {
 };
 
 static void leave_function(GenCTX *ctx) {
-    if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpop r6");
-    if (ctx->reg_used[2]) fprintf(ctx->output, "\n\t\tpop r5");
-    if (ctx->reg_used[1]) fprintf(ctx->output, "\n\t\tpop r4");
+    if (ctx->reg_used[7]) fprintf(ctx->output, "\n\t\tpop r6");
+    if (ctx->reg_used[6]) fprintf(ctx->output, "\n\t\tpop r5");
+    if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpop r4");
     fprintf(ctx->output, "\n\t\tmov sp, bp");
     fprintf(ctx->output, "\n\t\tpop bp");
 }
@@ -162,8 +162,9 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
         case IR_INSTRUCTION_BRANCH: {
             // assume always preceded by cmp inst
             const size_t inst_idx = ((u64)inst - (u64)ctx->block->instructions.data) / sizeof(IRInstruction);
-            IRInstruction *cmp = (IRInstruction *)ctx->block->instructions.data + inst_idx - 1;
-            fprintf(ctx->output, "\n\t\t%s ", branchInstructionSigned[cmp->kind]);
+            const IRInstruction *cmp = (IRInstruction *)ctx->block->instructions.data + inst_idx - 1;
+            const char *branch_type = branchInstructionSigned[cmp->kind]; // TODO handle unsigned
+            fprintf(ctx->output, "\n\t\t%s ", branch_type);
             fprintf(ctx->output, ".%s_L%d", ctx->function->name, inst->data.branch_instruction.true_target);
 
             if (inst->data.branch_instruction.false_target == ctx->block->id + 1) break;
@@ -232,9 +233,9 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
             fprintf(ctx->output, "\n\t\tmov sp, r7");
         }
 
-        if (ctx->reg_used[1]) fprintf(ctx->output, "\n\t\tpush r4");
-        if (ctx->reg_used[2]) fprintf(ctx->output, "\n\t\tpush r5");
-        if (ctx->reg_used[3]) fprintf(ctx->output, "\n\t\tpush r6");
+        if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpush r4");
+        if (ctx->reg_used[6]) fprintf(ctx->output, "\n\t\tpush r5");
+        if (ctx->reg_used[7]) fprintf(ctx->output, "\n\t\tpush r6");
 
         ctx->block = block;
         if (!emit_basic_block(ctx)) return false;
@@ -247,7 +248,7 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
         if (!emit_basic_block(ctx)) return false;
     }
 
-    memset(ctx->reg_used, false, SCRATCH_REG * sizeof(bool));
+    memset(ctx->reg_used, false, REG_COUNT * sizeof(bool));
     return true;
 }
 

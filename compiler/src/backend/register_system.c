@@ -4,8 +4,12 @@
 #include "register_system.h"
 #include "na16_codegen.h"
 
-static bool registers[SCRATCH_REG] = {0};
-static const char *register_names[SCRATCH_REG] = {
+static bool registers[REG_COUNT] = {0};
+static const char *register_names[REG_COUNT] = {
+    "r0",
+    "r1",
+    "r2",
+    "r3",
     "r7",
     "r4",
     "r5",
@@ -13,7 +17,7 @@ static const char *register_names[SCRATCH_REG] = {
 };
 
 static int scratch_alloc() {
-    for (int i = 0; i < SCRATCH_REG; i++) {
+    for (int i = 0; i < REG_COUNT; i++) {
         if (registers[i] == false) {
             registers[i] = true;
             return i;
@@ -305,7 +309,7 @@ void allocate_register(GenCTX *ctx) {
 
     Vector active = {0};
     vector_init(&active, sizeof(RegAlloc *));
-    vector_reserve(&active, SCRATCH_REG);
+    vector_reserve(&active, REG_COUNT);
 
     for (IRBlockID i = 0; i < ctx->registers.length; i++) {
         const RegAlloc **active_list = active.data;
@@ -332,6 +336,6 @@ void allocate_register(GenCTX *ctx) {
         }
     }
 
-    memset(registers, false, SCRATCH_REG * sizeof(bool));
+    memset(registers, false, REG_COUNT * sizeof(bool));
     vector_destroy(&active);
 }
