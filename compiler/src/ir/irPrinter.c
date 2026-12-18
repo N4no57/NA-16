@@ -7,7 +7,28 @@ typedef struct IRctx {
     FILE *output;
 } IRctx;
 
+static const char *ctype_to_ir_str[] = {
+    [CTYPE_CHAR] = "i8",
+    [CTYPE_SHORT] = "i16",
+    [CTYPE_INT] = "i32",
+    [CTYPE_LONG] = "i64",
+    [CTYPE_LONG_LONG] = "i64",
+    [CTYPE_SIGNED_CHAR] = "i8",
+    [CTYPE_UNSIGNED_CHAR] = "u8",
+    [CTYPE_UNSIGNED_SHORT] = "u16",
+    [CTYPE_UNSIGNED_INT] = "u32",
+    [CTYPE_UNSIGNED_LONG] = "u64",
+    [CTYPE_UNSIGNED_LONG_LONG] = "u64",
+    [CTYPE_FLOAT] = "float",
+    [CTYPE_DOUBLE] = "double",
+    [CTYPE_LONG_DOUBLE] = "double",
+    [CTYPE_BOOL] = "i1",
+    [CTYPE_POINTER] = "ptr"
+};
+
 static Error emit_value(FILE *output, const IRValue *value) {
+    fprintf(output, "%s ", ctype_to_ir_str[value->type->kind]);
+
     switch (value->kind) {
         case IR_VALUE_INTEGER_CONSTANT: {
             fprintf(output, "%llu", value->data.integer_constant);
