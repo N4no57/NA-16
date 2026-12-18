@@ -27,7 +27,7 @@ static const char *ctype_to_ir_str[] = {
 };
 
 static Error emit_value(FILE *output, const IRValue *value) {
-    fprintf(output, "%s ", ctype_to_ir_str[value->type->kind]);
+    if (value->kind != IR_VALUE_LABEL) fprintf(output, "%s ", ctype_to_ir_str[value->type->kind]);
 
     switch (value->kind) {
         case IR_VALUE_INTEGER_CONSTANT: {
@@ -54,8 +54,7 @@ static Error emit_return(FILE *output, const IRInstruction *inst) {
 
     const IRValue *value = &inst->data.return_instruction.value;
     fprintf(output, "\n\t\tret ");
-    emit_value(output, value);
-    return ERROR_OK;
+    return emit_value(output, value);;
 }
 
 static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
@@ -214,6 +213,8 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
         } return ERROR_OK;
         case IR_INSTRUCTION_RETURN:
             return emit_return(output, inst);
+        default:
+            break;
     }
 
     return ERROR_INTERNAL;

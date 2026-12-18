@@ -82,7 +82,9 @@ typedef enum IRInstructionKind {
     IR_INSTRUCTION_CALL,
 
     // Return
-    IR_INSTRUCTION_RETURN
+    IR_INSTRUCTION_RETURN,
+
+    IR_INSTRUCTION_COUNT
 } IRInstructionKind;
 
 typedef struct IRDeclaration {

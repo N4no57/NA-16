@@ -68,7 +68,7 @@ static constexpr IRInstructionKind bin_op_to_instruction[] = {
     [BIN_OP_COMMA] = 0x404
 };
 
-static constexpr IRInstructionKind invert_cond[] = {
+static constexpr IRInstructionKind invert_cond[IR_INSTRUCTION_COUNT] = {
     [IR_INSTRUCTION_GREATER_EQUAL] = IR_INSTRUCTION_LESS_THAN,
     [IR_INSTRUCTION_LESS_EQUAL] = IR_INSTRUCTION_GREATER_THAN,
     [IR_INSTRUCTION_GREATER_THAN] = IR_INSTRUCTION_LESS_EQUAL,
@@ -77,7 +77,7 @@ static constexpr IRInstructionKind invert_cond[] = {
     [IR_INSTRUCTION_EQUAL] = IR_INSTRUCTION_NOT_EQUAL
 };
 
-static constexpr IRInstructionKind is_cond[] = {
+static constexpr IRInstructionKind is_cond[IR_INSTRUCTION_COUNT] = {
     [IR_INSTRUCTION_GREATER_EQUAL] = true,
     [IR_INSTRUCTION_LESS_EQUAL] = true,
     [IR_INSTRUCTION_GREATER_THAN] = true,
@@ -86,7 +86,6 @@ static constexpr IRInstructionKind is_cond[] = {
     [IR_INSTRUCTION_EQUAL] = true
 };
 
-// magic numbers are for instructions that require more than one instruction
 static constexpr IRInstructionKind op_to_instruction[] = {
     [OP_PREFIX_INCREMENT] = IR_INSTRUCTION_ADD,
     [OP_PREFIX_DECREMENT] = IR_INSTRUCTION_SUBTRACT,
@@ -101,7 +100,7 @@ static constexpr IRInstructionKind op_to_instruction[] = {
     [OP_CAST] = IR_INSTRUCTION_CAST
 };
 
-static constexpr IRInstructionKind tok_to_assign[] = {
+static constexpr IRInstructionKind tok_to_assign[C_TOKEN_COUNT] = {
     [C_TOKEN_MULTIPLY_ASSIGN] = IR_INSTRUCTION_MULTIPLY,
     [C_TOKEN_DIVIDE_ASSIGN] = IR_INSTRUCTION_DIVIDE,
     [C_TOKEN_REMAINDER_ASSIGN] = IR_INSTRUCTION_MODULO,
@@ -307,11 +306,12 @@ static Error generate_branch(
                 .lhs = val,
                 .rhs = {
                     .kind = IR_VALUE_INTEGER_CONSTANT,
-                    // .type = , TODO
+                    .type = val.type,
                     .data.integer_constant = 0
                 },
                 .result = {
                     .kind = IR_VALUE_TEMPORARY,
+                    .type = ctype_builtin(CTYPE_BOOL),
                     .data.temporary = get_temp(ctx)
                 }
             }
@@ -383,6 +383,7 @@ static Error lower_assign(LoweringContext *ctx, const Expr *expression, IRValue 
                 .address = lhs,
                 .result = {
                     .kind = IR_VALUE_TEMPORARY,
+                    .type = lhs.type, // TODO
                     .data.temporary = get_temp(ctx)
                 }
             }
@@ -399,6 +400,7 @@ static Error lower_assign(LoweringContext *ctx, const Expr *expression, IRValue 
                 .rhs = rhs,
                 .result =  {
                     .kind = IR_VALUE_TEMPORARY,
+                    .type = rhs.type,
                     .data.temporary = get_temp(ctx)
                 }
             }
@@ -442,18 +444,20 @@ static Error lower_unary(LoweringContext *ctx, const Expr *expression, IRValue *
         code = lower_lvalue(ctx, expression->unary.operand, &load.data.load_instruction.address);
         if (code != ERROR_OK) return code;
 
+        load.data.load_instruction.result.type = load.data.load_instruction.address.type; //! TODO fix the fact that ts using pointer to base type
         code = vector_push(&ctx->block->instructions, &load);
         if (code != ERROR_OK) return code;
 
         instruction.data.binary_instruction.lhs = load.data.load_instruction.result;
         instruction.data.binary_instruction.rhs = (IRValue){
             .kind = IR_VALUE_INTEGER_CONSTANT, // TODO
-            .type = ctype_builtin(CTYPE_INT), // TODO for later since types aren't properly handled yet globally
+            .type = instruction.data.binary_instruction.lhs.type,
             .data.integer_constant = 1
         };
 
         instruction.data.binary_instruction.result = (IRValue){
             .kind = IR_VALUE_TEMPORARY,
+            .type = instruction.data.binary_instruction.lhs.type,
             .data.temporary = get_temp(ctx)
         };
 
@@ -484,6 +488,7 @@ static Error lower_unary(LoweringContext *ctx, const Expr *expression, IRValue *
 
     instruction.data.binary_instruction.result = (IRValue){
         .kind = IR_VALUE_TEMPORARY,
+        .type = instruction.data.binary_instruction.lhs.type,
         .data.temporary = get_temp(ctx)
     };
 
@@ -520,6 +525,7 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
 
             instruction.data.load_instruction.address = symbol->value;
             instruction.data.load_instruction.result.kind = IR_VALUE_TEMPORARY;
+            instruction.data.load_instruction.result.type = instruction.data.load_instruction.address.type; //! TODO fix the fact that ts using pointer to base type
             instruction.data.load_instruction.result.data.temporary = get_temp(ctx);
             code = vector_push(&ctx->block->instructions, &instruction);
             if (code != ERROR_OK) return code;
@@ -538,6 +544,7 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
 
             instruction.data.binary_instruction.result = (IRValue){
                 .kind = IR_VALUE_TEMPORARY,
+                .type = is_cond[instruction.kind] ? ctype_builtin(CTYPE_BOOL) : instruction.data.binary_instruction.lhs.type,
                 .data.temporary = get_temp(ctx)
             };
 
@@ -564,11 +571,13 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
 
             IRValue callee = {
                 .kind = IR_VALUE_LABEL,
+                .type = func_sym->type,
                 .data.label = func_sym->name.data.string_or_character.str
             };
 
             IRValue func_res = {
                 .kind = IR_VALUE_TEMPORARY,
+                .type = func_sym->type,
                 .data.temporary = get_temp(ctx)
             };
 
@@ -877,7 +886,9 @@ static Error lower_iteration_statement(LoweringContext *ctx, const IterationStat
     code = vector_init(&update.instructions, sizeof(IRInstruction));
     if (code != ERROR_OK) return code;
 
-    ctx->block = &update; // TODO fix this bs cus need to push first kinda actually no since expression does not generate any new blocks
+    // this assumes that the update piece doesn't generate any new blocks
+    // since expression lowerin dont do dat we good
+    ctx->block = &update;
     if (statement->for_loop.expr3) {
         IRValue discard;
         code = lower_expression(ctx, statement->for_loop.expr3, &discard);
@@ -1015,6 +1026,7 @@ static Error lower_function_parameters(LoweringContext *ctx, FunctionDefinition 
             .storage_class = param->specifiers.storage_class,
             .value = {
                 .kind = IR_VALUE_TEMPORARY,
+                .type = type,
                 .data.temporary = get_temp(ctx)
             }
         };
@@ -1186,6 +1198,7 @@ static Error lower_init_expression(LoweringContext *ctx, Expr *expression, IRVal
             };
             instruction.data.load_instruction.address = symbol->value;
             instruction.data.load_instruction.result.kind = IR_VALUE_TEMPORARY;
+            instruction.data.load_instruction.result.type = symbol->type; //! TODO fix the fact that ts using pointer to base type
             instruction.data.load_instruction.result.data.temporary = get_temp(ctx);
 
             vector_push(&ctx->block->instructions, &instruction);
@@ -1210,6 +1223,7 @@ static Error lower_init_expression(LoweringContext *ctx, Expr *expression, IRVal
             }
 
             result.kind = IR_VALUE_TEMPORARY;
+            result.type = lhs.type;
             result.data.temporary = get_temp(ctx);
 
             IRInstruction instruction = {
@@ -1234,6 +1248,7 @@ static Error lower_init_expression(LoweringContext *ctx, Expr *expression, IRVal
 
             instruction.data.binary_instruction.result = (IRValue){
                 .kind = IR_VALUE_TEMPORARY,
+                .type = instruction.data.binary_instruction.lhs.type,
                 .data.temporary = get_temp(ctx)
             };
 
@@ -1298,6 +1313,7 @@ static Error lower_declaration(LoweringContext *ctx, const Declaration *declarat
         };
         instruction.data.allocate_instruction.type = symbol.type;
         instruction.data.allocate_instruction.address.kind = IR_VALUE_TEMPORARY;
+        instruction.data.allocate_instruction.address.type = symbol.type;
         instruction.data.allocate_instruction.address.data.temporary = get_temp(ctx);
         symbol.value = instruction.data.allocate_instruction.address;
 
