@@ -22,6 +22,8 @@ add_executable(Compiler src/main.c
         src/ir/irPrinter.h
         src/ir/irChecker.c
         src/ir/irChecker.h
+        src/backend/register_system.c
+        src/backend/register_system.h
 )
 
 target_link_libraries(Compiler
