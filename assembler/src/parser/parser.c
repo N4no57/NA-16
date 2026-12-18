@@ -2,6 +2,7 @@
 #include "../lib/error.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 void init_parser(NodeProgram *ast) {
     ast->count = 0;
@@ -230,8 +231,14 @@ NodeStatement parse_statement(TokenList *tokens, u64 *idx, Token *tok) {
         parse_symbol(&ret_val.symbol, tokens, idx, tok);
         ret_val.kind = ST_SYMBOL;
     } else if (tok->type == TT_DIRECTIVE) {
-        parse_directive(&ret_val.directive, tokens, idx, tok);
-        ret_val.kind = ST_DIRECTIVE;
+        // on the slight off chance this isn't actually a directive but sum like ".L0:"
+        if (tokens->tokens[*idx + 1].type == TT_COLON) {
+            ((char *)tok->value)[strlen(tok->value) - 1] = '\0';
+            parse_symbol(&ret_val.symbol, tokens, idx, tok);
+        } else {
+            parse_directive(&ret_val.directive, tokens, idx, tok);
+            ret_val.kind = ST_DIRECTIVE;
+        }
     } else if (tok->type == TT_NEWLINE) {
         consume_tok(tokens, idx, tok);
     } else {

@@ -78,7 +78,7 @@ void handle_globals(NodeDirective *node, SymbolTable *table) {
 
     if (strcmp(node->name, ".global") == 0) {
         while (tok_idx < node->args.count) {
-            if (tok->type != TT_IDENTIFIER) {
+            if (tok->type != TT_IDENTIFIER && tok->type != TT_MNEMONIC) {
                 error(tok->pos, "Invalid argument for \"%s\" directive", node->name);
             }
 

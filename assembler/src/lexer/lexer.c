@@ -285,11 +285,12 @@ void tokenise(TokenList *list, u8 *filename, u8 *string) {
             } else if (issizespec(buff)) {
                 t.type = TT_SIZESPEC;
                 t.value = strdup((char *)buff);
-            } else if (buff[0] == '.') { // its a directive
+            } else if (buff[0] == '.') { // its a directive if and only if no ':'
                 t.type = TT_DIRECTIVE;
                 t.value = strdup((char *)buff);
             } else {
                 t.type = TT_IDENTIFIER;
+                buff[buf_len-1] = '\0';
                 t.value = strdup((char *)buff);
             }
 
