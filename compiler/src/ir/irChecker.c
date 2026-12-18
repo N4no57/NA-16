@@ -18,18 +18,30 @@ static Error function_check(IRFunction *function) {
     if (error) return ERROR_INTERNAL;
 
     // loop again and remove all allocs and move to start
-    size_t alloc_insert = 0;
-    IRBasicBlock *alloc_location = function->blocks.data;
+    Vector alloc_instructions = {0};
+    vector_init(&alloc_instructions, sizeof(IRInstruction));
+
     for (size_t i = 0; i < function->blocks.length; i++) {
         IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
-        for (size_t j = 0; j < block->instructions.length; j++) {
+        for (size_t j = 0; j < block->instructions.length;) {
             const IRInstruction *instruction = (IRInstruction *)block->instructions.data + j;
             if (instruction->kind == IR_INSTRUCTION_ALLOCATE) {
                 IRInstruction alloc;
                 vector_remove(&block->instructions, j, &alloc);
-                vector_insert(&alloc_location->instructions, alloc_insert++, &alloc);
+                vector_push(&alloc_instructions, &alloc);
+                continue;
             }
+
+            j++;
         }
+    }
+
+    size_t alloc_insert = 0;
+    IRBasicBlock *alloc_location = function->blocks.data;
+    while (alloc_instructions.length != 0) {
+        IRInstruction alloc;
+        vector_remove(&alloc_instructions, 0,  &alloc);
+        vector_insert(&alloc_location->instructions, alloc_insert++, &alloc);
     }
 
     return ERROR_OK;
