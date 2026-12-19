@@ -78,7 +78,7 @@ static bool interferes_with_fixed_alloc(const RegAlloc *alloc, const int reg) {
     for (size_t i = 0; i < registers[reg].fixed_allocations.length; i++) {
         if (fs[i].vreg != alloc->temp) continue;
         if (position_before(alloc->end, fs[i].start)) continue;
-        if (position_before(alloc->start, fs[i].end)) continue;
+        if (position_before(fs[i].end, alloc->start)) continue;
 
         return true;
     }
@@ -100,8 +100,27 @@ static int scratch_alloc(const RegAlloc *alloc) {
     return -1;
 }
 
+static bool interferes_with_other_allocations(const RegAlloc *alloc, const int reg) {
+    if (alloc->r != reg) return false;
+
+    const FixedSpace *fs = registers[reg].fixed_allocations.data;
+
+    for (size_t i = 0; i < registers[reg].fixed_allocations.length; i++) {
+        if (fs[i].vreg == alloc->temp) continue;
+        if (!position_before(alloc->end, fs[i].start)) continue;
+        if (!position_before(fs[i].end, alloc->start)) continue;
+
+        return true;
+    }
+
+    return false;
+}
+
 static int reg_alloc(const RegAlloc *alloc) {
     if (alloc->fixed) {
+        if (interferes_with_other_allocations(alloc, alloc->r))
+            return -1;
+
         return alloc->r;
     }
 
@@ -237,33 +256,40 @@ static void sort_reg_allocs(const Vector *allocs) {
     }
 }
 
-static void check_alloc(GenCTX *ctx, const IRBlockID block, const size_t inst_idx, const IRValueID value) {
+static void check_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValueID value) {
+    // needs to check and update fixed allocations first because thats why
+    for (int i = 0; i < REG_COUNT; i++) {
+        FixedSpace *fs = get_fs_alloc(value, i);
+
+        if (!fs) continue;
+
+        if (position_before(space, fs->start)) {
+            fs->start = space;
+        }
+
+        if (position_before(fs->end, space)) {
+            fs->end = space;
+        }
+    }
+
     RegAlloc *alloc;
     const int res = get_allocation(&ctx->registers, &alloc, value);
 
     if (res == 0) {
-        if (position_before((RegAllocSpace){block, inst_idx}, alloc->start)) {
-            alloc->start.rpo = block;
-            alloc->start.instruction = inst_idx;
+        if (position_before(space, alloc->start)) {
+            alloc->start = space;
         }
 
-        if (position_before(alloc->end, (RegAllocSpace){block, inst_idx})) {
-            alloc->end.rpo = block;
-            alloc->end.instruction = inst_idx;
+        if (position_before(alloc->end, space)) {
+            alloc->end = space;
         }
 
         return;
     }
 
     const RegAlloc new_alloc = {
-        .start = {
-            .rpo = block,
-            .instruction = inst_idx
-        },
-        .end = {
-            .rpo = block,
-            .instruction = inst_idx
-        },
+        .start = space,
+        .end = space,
         .temp = value,
         .r = -1
     };
@@ -294,31 +320,37 @@ void allocate_register(GenCTX *ctx) {
         };
 
         check_fixed_alloc(&space, param->value.data.temporary, (int)i);
-        check_alloc(ctx, rpo_idx[0], 0, param->value.data.temporary);
+        check_alloc(ctx, space, param->value.data.temporary);
 
         RegAlloc *alloc;
         get_allocation(&ctx->registers, &alloc, param->value.data.temporary);
         alloc->fixed = true;
         alloc->r = (int)i;
+
+        // TODO stack args for arguments after i = 3
     }
 
-    // TODO make this create fix allocations since that will be necessary
     for (IRBlockID i = 0; i < ctx->function->blocks.length; i++) {
         const IRBasicBlock *block = (IRBasicBlock *)ctx->function->blocks.data + i;
         for (size_t j = 0; j < block->instructions.length; j++) {
             const IRInstruction *instruction = (IRInstruction *)block->instructions.data + j;
             if (instruction->kind == IR_INSTRUCTION_ALLOCATE) continue;
 
+            const RegAllocSpace space = {
+                .rpo = rpo_idx[i],
+                .instruction = j
+            };
+
             switch (instruction->kind) {
                 case IR_INSTRUCTION_CONSTANT:
                     break;
                 case IR_INSTRUCTION_LOAD: {
                     if (instruction->data.load_instruction.result.kind != IR_VALUE_TEMPORARY) break;
-                    check_alloc(ctx, rpo_idx[i], j, instruction->data.load_instruction.result.data.temporary);
+                    check_alloc(ctx, space, instruction->data.load_instruction.result.data.temporary);
                 } break;
                 case IR_INSTRUCTION_STORE: {
                     if (instruction->data.store_instruction.value.kind != IR_VALUE_TEMPORARY) break;
-                    check_alloc(ctx, rpo_idx[i], j, instruction->data.store_instruction.value.data.temporary);
+                    check_alloc(ctx, space, instruction->data.store_instruction.value.data.temporary);
                 } break;
                 case IR_INSTRUCTION_ADDRESS:
                 case IR_INSTRUCTION_NEGATE:
@@ -336,11 +368,11 @@ void allocate_register(GenCTX *ctx) {
                 case IR_INSTRUCTION_SHIFT_LEFT:
                 case IR_INSTRUCTION_SHIFT_RIGHT: {
                     if (instruction->data.binary_instruction.lhs.kind == IR_VALUE_TEMPORARY)
-                        check_alloc(ctx, rpo_idx[i], j, instruction->data.binary_instruction.lhs.data.temporary);
+                        check_alloc(ctx, space, instruction->data.binary_instruction.lhs.data.temporary);
                     if (instruction->data.binary_instruction.rhs.kind == IR_VALUE_TEMPORARY)
-                        check_alloc(ctx, rpo_idx[i], j, instruction->data.binary_instruction.rhs.data.temporary);
+                        check_alloc(ctx, space, instruction->data.binary_instruction.rhs.data.temporary);
                     if (instruction->data.binary_instruction.result.kind == IR_VALUE_TEMPORARY)
-                        check_alloc(ctx, rpo_idx[i], j, instruction->data.binary_instruction.result.data.temporary);
+                        check_alloc(ctx, space, instruction->data.binary_instruction.result.data.temporary);
                 } break;
                 case IR_INSTRUCTION_EQUAL:
                 case IR_INSTRUCTION_NOT_EQUAL:
@@ -349,22 +381,45 @@ void allocate_register(GenCTX *ctx) {
                 case IR_INSTRUCTION_GREATER_THAN:
                 case IR_INSTRUCTION_GREATER_EQUAL: {
                     if (instruction->data.binary_instruction.lhs.kind == IR_VALUE_TEMPORARY)
-                        check_alloc(ctx, rpo_idx[i], j, instruction->data.binary_instruction.lhs.data.temporary);
+                        check_alloc(ctx, space, instruction->data.binary_instruction.lhs.data.temporary);
                     if (instruction->data.binary_instruction.rhs.kind == IR_VALUE_TEMPORARY)
-                        check_alloc(ctx, rpo_idx[i], j, instruction->data.binary_instruction.rhs.data.temporary);
+                        check_alloc(ctx, space, instruction->data.binary_instruction.rhs.data.temporary);
                 } break;
                 case IR_INSTRUCTION_CAST:
                 case IR_INSTRUCTION_JUMP:
                 case IR_INSTRUCTION_BRANCH:
                     break;
                 case IR_INSTRUCTION_CALL: {
+                    if (
+                        instruction->data.call_instruction.has_result &&
+                        instruction->data.call_instruction.result.kind == IR_VALUE_TEMPORARY
+                    ) {
+                        check_fixed_alloc(&space, instruction->data.call_instruction.result.data.temporary, 0);
+                        check_alloc(ctx, space, instruction->data.call_instruction.result.data.temporary);
+                    }
 
+                    if (instruction->data.call_instruction.callee.kind == IR_VALUE_TEMPORARY)
+                        check_alloc(ctx, space, instruction->data.call_instruction.callee.data.temporary);
+
+
+                    for (size_t arg_c = 0; arg_c < instruction->data.call_instruction.argument_count; arg_c++) {
+                        const IRValue *arg = &instruction->data.call_instruction.arguments[arg_c];
+                        check_fixed_alloc(&space, arg->data.temporary, (int)arg_c);
+                        check_alloc(ctx, space, arg->data.temporary);
+
+                        RegAlloc *alloc;
+                        get_allocation(&ctx->registers, &alloc, arg->data.temporary);
+                        alloc->fixed = true;
+                        alloc->r = (int)arg_c;
+
+                        // TODO stack args for arguments after i = 3
+                    }
                 } break;
                 case IR_INSTRUCTION_RETURN: {
                     if (!instruction->data.return_instruction.has_value) break;
                     if (instruction->data.return_instruction.value.kind != IR_VALUE_TEMPORARY) break;
 
-                    check_alloc(ctx, rpo_idx[i], j, instruction->data.return_instruction.value.data.temporary);
+                    check_alloc(ctx, space, instruction->data.return_instruction.value.data.temporary);
                 } break;
                 default:
                     break;
@@ -400,7 +455,7 @@ void allocate_register(GenCTX *ctx) {
             cur->r = r;
             vector_push(&active, &cur);
         } else {
-            // spill or sum idk
+            cur->spilled = true;
         }
     }
 

@@ -14,6 +14,7 @@ typedef struct RegAlloc {
     IRValueID temp;
     int r;
     bool fixed;
+    bool spilled;
 } RegAlloc;
 
 typedef struct StackAlloc {
