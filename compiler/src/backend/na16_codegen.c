@@ -48,8 +48,13 @@ static bool emit_value(GenCTX *ctx, const IRValue *value) {
         case IR_VALUE_TEMPORARY: {
             RegAlloc *alloc;
             int res = get_allocation(&ctx->registers, &alloc, value->data.temporary);
-            if (res != -1) {
+            if (res != -1 && !alloc->spilled) {
                 fprintf(ctx->output, "%s", scratch_name(alloc->r));
+                return true;
+            }
+
+            if (res != -1 && alloc->spilled) {
+                fprintf(ctx->output, "(spilled) %s", scratch_name(alloc->r));
                 return true;
             }
 
@@ -61,6 +66,9 @@ static bool emit_value(GenCTX *ctx, const IRValue *value) {
                 return true;
             }
         } return false;
+        case IR_VALUE_LABEL: {
+            fprintf(ctx->output, "%s", value->data.label);
+        } return true;
         default:
             break;
     }
@@ -171,8 +179,16 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
             fprintf(ctx->output, "\n\t\tjmp ");
             fprintf(ctx->output, ".%s_L%d", ctx->function->name, inst->data.branch_instruction.false_target);
         } break;
-        case IR_INSTRUCTION_CALL:
-            break;
+        case IR_INSTRUCTION_CALL: {
+            fprintf(ctx->output, "\n\t\tcall ");
+            emit_value(ctx, &inst->data.call_instruction.callee);
+
+            if (inst->data.call_instruction.has_result) {
+                fprintf(ctx->output, "\n\t\tmov ");
+                emit_value(ctx, &inst->data.call_instruction.result);
+                fprintf(ctx->output, ", r0");
+            }
+        } break;
         case IR_INSTRUCTION_RETURN:
             return emit_return(ctx, inst);
         default: break;
@@ -218,6 +234,20 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
 
             vector_push(&ctx->stack, &alloc);
             inst++;
+        }
+
+        for (size_t i = 0; i < ctx->registers.length; i++) {
+            RegAlloc const *data = ctx->registers.data;
+            const RegAlloc *cur = data + i;
+            if (!cur->spilled) continue;
+
+            stack_size += 2;
+            StackAlloc alloc = {
+                .id = cur->temp,
+                .offset = (i64)stack_size
+            };
+
+            vector_push(&ctx->stack, &alloc);
         }
     }
 
