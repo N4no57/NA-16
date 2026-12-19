@@ -7,16 +7,6 @@
 static Error function_check(IRFunction *function) {
     bool error = false;
 
-    for (size_t i = 0; i < function->blocks.length; i++) {
-        const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
-        if (!block->terminated) {
-            printf("Block \".%s_L%zu\" did not terminate\n", function->name, i);
-            error = true;
-        }
-    }
-
-    if (error) return ERROR_INTERNAL;
-
     // loop again and remove all allocs and move to start
     Vector alloc_instructions = {0};
     vector_init(&alloc_instructions, sizeof(IRInstruction));
@@ -43,6 +33,16 @@ static Error function_check(IRFunction *function) {
         vector_remove(&alloc_instructions, 0,  &alloc);
         vector_insert(&alloc_location->instructions, alloc_insert++, &alloc);
     }
+
+    for (size_t i = 0; i < function->blocks.length; i++) {
+        const IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
+        if (!block->terminated) {
+            printf("Block \".%s_L%zu\" did not terminate\n", function->name, i);
+            error = true;
+        }
+    }
+
+    if (error) return ERROR_INTERNAL;
 
     return ERROR_OK;
 }
