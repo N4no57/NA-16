@@ -569,6 +569,8 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
                 if (code != ERROR_OK) return code;
             }
 
+            bool has_result = func_sym->type->kind == CTYPE_VOID ? false : true;
+
             IRValue callee = {
                 .kind = IR_VALUE_LABEL,
                 .type = func_sym->type,
@@ -578,7 +580,7 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
             IRValue func_res = {
                 .kind = IR_VALUE_TEMPORARY,
                 .type = func_sym->type,
-                .data.temporary = get_temp(ctx)
+                .data.temporary = has_result ? get_temp(ctx) : 0
             };
 
             IRInstruction instruction = {
@@ -588,8 +590,8 @@ static Error lower_expression(LoweringContext *ctx, const Expr *expression, IRVa
                     .callee = callee,
                     .arguments = args,
                     .argument_count = expression->function_call.argument_count,
-                    .result = func_res,
-                    .has_result = func_sym->type->kind == CTYPE_VOID ? false : true
+                    .result = has_result ? func_res : (IRValue){0},
+                    .has_result = has_result
                 }
             };
 
