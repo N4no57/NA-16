@@ -184,6 +184,15 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
             emit_value(ctx, &inst->data.call_instruction.callee);
 
             if (inst->data.call_instruction.has_result) {
+                RegAlloc *alloc;
+                get_allocation(&ctx->registers, &alloc, inst->data.call_instruction.result.data.temporary);
+
+                if (
+                    alloc &&
+                    inst->data.call_instruction.result.kind == IR_VALUE_TEMPORARY &&
+                    alloc->r == 0
+                ) break;
+
                 fprintf(ctx->output, "\n\t\tmov ");
                 emit_value(ctx, &inst->data.call_instruction.result);
                 fprintf(ctx->output, ", r0");
