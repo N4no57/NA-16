@@ -89,6 +89,7 @@ void toLower(u8 *str);
 
 bool is_cond_jump(const char *mnemonic);
 bool ismnemonic(u8 *string);
+bool isdirective(const u8 *string);
 bool isregister(const u8 *string);
 bool isSPR(registers_t reg);
 bool issizespec(const u8 *string);

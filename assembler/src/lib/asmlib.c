@@ -25,13 +25,25 @@ char *registers[] = {
     "KSP" // 15
 };
 
+char *directives[] = {
+    ".global",
+    ".extern",
+    ".section",
+    ".db",
+    ".dw",
+    ".dd",
+    ".dq",
+    ".ascii",
+    ".asciz"
+};
+
 char *size_specs[] = {
     [SS_BYTE] = "BYTE",
     [SS_WORD] = "WORD"
 };
 
 void toUpper(u8 *str) {
-    for (int i = 0; i < strlen((char *)str); i++) {
+    for (int i = 0; i < (int)strlen((char *)str); i++) {
         if (str[i] >= 'a' && str[i] <= 'z') {
             str[i] -= 32;
         }
@@ -39,7 +51,7 @@ void toUpper(u8 *str) {
 }
 
 void toLower(u8 *str) {
-    for (int i = 0; i < strlen((char *)str); i++) {
+    for (int i = 0; i < (int)strlen((char *)str); i++) {
         if (str[i] >= 'A' && str[i] <= 'Z') {
             str[i] += 32;
         }
@@ -50,6 +62,15 @@ bool ismnemonic(u8 *string) {
     InstructionSpec spec = get_spec((char *)string);
     if (spec.operand_pattern.operand_count == -1) return false;
     return true;
+}
+
+bool isdirective(const u8 *string) {
+    for (int i = 0; i < sizeof(directives) / sizeof(directives[0]); i++) {
+        if (strcmp((char *)string, directives[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool isregister(const u8 *string) {
@@ -108,10 +129,10 @@ i64 getsizespec(const u8 *string) {
 }
 
 char *read_assembly(const char *file) {
-    FILE *f = fopen(file, "r");
+    FILE *f = fopen(file, "rb");
 
     fseek(f, 0, SEEK_END);
-    const u64 len = ftell(f);
+    u64 len = (u64)ftell(f);
     fseek(f, 0, SEEK_SET);
 
     char *code = malloc(len+10);
@@ -120,6 +141,19 @@ char *read_assembly(const char *file) {
     fread(code, 1, len, f);
 
     fclose(f);
+
+    for (u64 i = 0; i < len;) {
+        if (code[i] == '\r') {
+            if (code[i+1] == '\n') {
+                memmove(code+i, code+i+1, len-i);
+                len--;
+            } else {
+                code[i] = '\n';
+            }
+        }
+
+        i++;
+    }
 
     return code;
 }
