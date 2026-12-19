@@ -161,7 +161,7 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
             fprintf(output, ".%s_L%d", ctx->function->name, inst->data.jump_instruction.target);
         } return ERROR_OK;
         case IR_INSTRUCTION_BRANCH: {
-            fprintf(output, "\n\t\tj ");
+            fprintf(output, "\n\t\tjmp ");
             emit_value(output, &inst->data.branch_instruction.condition);
             fprintf(output, ", .%s_L%d, ", ctx->function->name, inst->data.branch_instruction.true_target);
             fprintf(output, ".%s_L%d", ctx->function->name, inst->data.branch_instruction.false_target);
