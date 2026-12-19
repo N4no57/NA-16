@@ -28,12 +28,22 @@ static const char *register_names[REG_COUNT] = {
     "r6",
 };
 
-static bool position_before(RegAllocSpace a, RegAllocSpace b) {
+static bool position_before(const RegAllocSpace a, const RegAllocSpace b) {
     return a.rpo < b.rpo || (a.rpo == b.rpo && a.instruction < b.instruction);
 }
 
-static bool position_before_equal(RegAllocSpace a, RegAllocSpace b) {
+static bool position_before_equal(const RegAllocSpace a, const RegAllocSpace b) {
     return position_before(a, b) || (a.rpo == b.rpo && a.instruction == b.instruction);
+}
+
+static bool spaces_interfere(
+    const RegAllocSpace as,
+    const RegAllocSpace ae,
+    const RegAllocSpace bs,
+    const RegAllocSpace be
+) {
+    return  !(position_before_equal(ae, bs) ||
+            position_before_equal(be, as));
 }
 
 static FixedSpace *get_fs_alloc(const IRValueID vreg, const int reg) {
@@ -76,9 +86,7 @@ static bool interferes_with_fixed_alloc(const RegAlloc *alloc, const int reg) {
     const FixedSpace *fs = registers[reg].fixed_allocations.data;
 
     for (size_t i = 0; i < registers[reg].fixed_allocations.length; i++) {
-        if (fs[i].vreg != alloc->temp) continue;
-        if (position_before(alloc->end, fs[i].start)) continue;
-        if (position_before(fs[i].end, alloc->start)) continue;
+        if (!spaces_interfere(alloc->start, alloc->end, fs[i].start, fs[i].end)) continue;
 
         return true;
     }
@@ -100,15 +108,14 @@ static int scratch_alloc(const RegAlloc *alloc) {
     return -1;
 }
 
-static bool interferes_with_other_allocations(const RegAlloc *alloc, const int reg) {
+static bool interferes_with_other_fs(const RegAlloc *alloc, const int reg) {
     if (alloc->r != reg) return false;
 
     const FixedSpace *fs = registers[reg].fixed_allocations.data;
 
     for (size_t i = 0; i < registers[reg].fixed_allocations.length; i++) {
         if (fs[i].vreg == alloc->temp) continue;
-        if (!position_before(alloc->end, fs[i].start)) continue;
-        if (!position_before(fs[i].end, alloc->start)) continue;
+        if (!spaces_interfere(alloc->start, alloc->end, fs[i].start, fs[i].end)) continue;
 
         return true;
     }
@@ -118,7 +125,7 @@ static bool interferes_with_other_allocations(const RegAlloc *alloc, const int r
 
 static int reg_alloc(const RegAlloc *alloc) {
     if (alloc->fixed) {
-        if (interferes_with_other_allocations(alloc, alloc->r))
+        if (interferes_with_other_fs(alloc, alloc->r))
             return -1;
 
         return alloc->r;
@@ -297,6 +304,48 @@ static void check_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValueID 
     vector_push(&ctx->registers, &new_alloc);
 }
 
+static void check_func_boundary(const GenCTX *ctx, const RegAllocSpace call) {
+    const RegAllocSpace space_start = {
+        .rpo = call.rpo,
+        .instruction = 0
+    };
+
+    const RegAllocSpace space_end = {
+        .rpo = call.rpo + 1,
+        .instruction = 0
+    };
+
+    for (size_t i = 0; i < ctx->registers.length; i++) {
+        RegAlloc *alloc = (RegAlloc *)ctx->registers.data + i;
+        if (
+            !(position_before(alloc->start, space_end) &&
+            position_before(space_start, alloc->end))
+        ) continue; // TODO verify, check that only allocations in this block get through
+        // TODO check if it does cross boundary
+        if (!position_before(alloc->start, call)) continue;
+        if (!position_before(call, alloc->end)) continue;
+
+        // crosses call boundary
+        // so attempt to precolour into callee saved registers
+        for (size_t reg = 5; reg < REG_COUNT; reg++) {
+            const int old_r = alloc->r;
+            alloc->r = (int)reg;
+            if (interferes_with_other_fs(alloc, (int)reg)) continue;
+
+            FixedSpace *fs = get_fs_alloc(alloc->temp, old_r);
+            if (fs) {
+                FixedSpace save;
+                const size_t id = ((u64)fs - (u64)registers[old_r].fixed_allocations.data) / sizeof(FixedSpace);
+                vector_swap_remove(&registers[old_r].fixed_allocations, id, &save);
+                vector_push(&registers[alloc->r].fixed_allocations, &save);
+            }
+
+            alloc->crosses_function_boundry = true;
+            break;
+        }
+    }
+}
+
 void allocate_register(GenCTX *ctx) {
     vector_init(&registers->fixed_allocations, sizeof(FixedSpace));
 
@@ -330,6 +379,8 @@ void allocate_register(GenCTX *ctx) {
         // TODO stack args for arguments after i = 3
     }
 
+    Vector function_calls = {0};
+    vector_init(&function_calls, sizeof(RegAllocSpace));
     for (IRBlockID i = 0; i < ctx->function->blocks.length; i++) {
         const IRBasicBlock *block = (IRBasicBlock *)ctx->function->blocks.data + i;
         for (size_t j = 0; j < block->instructions.length; j++) {
@@ -396,6 +447,11 @@ void allocate_register(GenCTX *ctx) {
                     ) {
                         check_fixed_alloc(&space, instruction->data.call_instruction.result.data.temporary, 0);
                         check_alloc(ctx, space, instruction->data.call_instruction.result.data.temporary);
+
+                        RegAlloc *alloc;
+                        get_allocation(&ctx->registers, &alloc, instruction->data.call_instruction.result.data.temporary);
+                        alloc->fixed = true;
+                        alloc->r = 0;
                     }
 
                     if (instruction->data.call_instruction.callee.kind == IR_VALUE_TEMPORARY)
@@ -414,6 +470,8 @@ void allocate_register(GenCTX *ctx) {
 
                         // TODO stack args for arguments after i = 3
                     }
+
+                    vector_push(&function_calls, &space);
                 } break;
                 case IR_INSTRUCTION_RETURN: {
                     if (!instruction->data.return_instruction.has_value) break;
@@ -425,6 +483,14 @@ void allocate_register(GenCTX *ctx) {
                     break;
             }
         }
+    }
+
+    // check if any values cross function boundaries
+    for (size_t i = 0; i < function_calls.length; i++) {
+        const RegAllocSpace *calls = function_calls.data;
+        const RegAllocSpace *call = &calls[i];
+
+        check_func_boundary(ctx, *call);
     }
 
     free(rpo_idx); rpo_idx = nullptr;
