@@ -674,7 +674,7 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
                 // the true block is the block that gets executed if the condition is true ya?
                 // if this block doesn't terminate on its own then its fine as it will just fall into the false block
                 // except if there is also else block if there is else block then true block need instruction to go to
-                // false block
+                // else block
             }
 
             IRBlockID false_ID = 0;
@@ -692,9 +692,9 @@ static Error lower_selection_statement(LoweringContext *ctx, const SelectionStat
                 false_ID = else_block.id;
             }
 
-            false_ID = (IRBlockID)ctx->function->blocks.length;
+            false_ID = statement->if_stmt.else_branch ? false_ID : (IRBlockID)ctx->function->blocks.length;
             IRBasicBlock false_block = {
-                .id = false_ID,
+                .id = (IRBlockID)ctx->function->blocks.length,
                 .terminated = false
             };
             vector_init(&false_block.instructions, sizeof(IRInstruction));
@@ -1258,7 +1258,50 @@ static Error lower_init_expression(LoweringContext *ctx, Expr *expression, IRVal
 
             *address = instruction.data.binary_instruction.result;
         } return ERROR_OK;
-        case EXPR_CALL:
+        case EXPR_CALL: {
+            IRSymbol *func_sym;
+            Error code = getSymbol(ctx, expression->function_call.name->identifier.name.data.string_or_character.str, &func_sym);
+            if (code != ERROR_OK) return code;
+
+            IRValue *args = malloc(expression->function_call.argument_count * sizeof(IRValue));
+            if (!args) return ERROR_ALLOCATION_FAILED;
+
+            for (u64 i = 0; i < expression->function_call.argument_count; i++) {
+                code = lower_expression(ctx, expression->function_call.args[i], &args[i]);
+                if (code != ERROR_OK) return code;
+            }
+
+            bool has_result = func_sym->type->kind == CTYPE_VOID ? false : true;
+
+            IRValue callee = {
+                .kind = IR_VALUE_LABEL,
+                .type = func_sym->type,
+                .data.label = func_sym->name.data.string_or_character.str
+            };
+
+            IRValue func_res = {
+                .kind = IR_VALUE_TEMPORARY,
+                .type = func_sym->type,
+                .data.temporary = has_result ? get_temp(ctx) : 0
+            };
+
+            IRInstruction instruction = {
+                .kind = IR_INSTRUCTION_CALL,
+                // .source_span = ,
+                .data.call_instruction = {
+                    .callee = callee,
+                    .arguments = args,
+                    .argument_count = expression->function_call.argument_count,
+                    .result = has_result ? func_res : (IRValue){0},
+                    .has_result = has_result
+                }
+            };
+
+            code = vector_push(&ctx->block->instructions, &instruction);
+            if (code != ERROR_OK) return code;
+
+            *address = func_res; //! sum fancy pointer shit idk
+        } return ERROR_OK;
         case EXPR_SUBSCRIPT:
         case EXPR_MEMBER:
         case EXPR_ASSIGN:
