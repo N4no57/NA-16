@@ -136,7 +136,7 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
         case IR_INSTRUCTION_DIVIDE:
         case IR_INSTRUCTION_MODULO:
             break;
-        case IR_INSTRUCTION_ADD: 
+        case IR_INSTRUCTION_ADD:
         case IR_INSTRUCTION_SUBTRACT:
         case IR_INSTRUCTION_BITWISE_AND:
         case IR_INSTRUCTION_BITWISE_OR:
@@ -214,31 +214,26 @@ static bool emit_basic_block(GenCTX *ctx) {
     return true;
 }
 
-static bool emit_function(GenCTX *ctx, IRFunction *function) {
-    if (ctx == nullptr || function == nullptr) return false;
-    // first up is to collect every temporary and add that to a list
-    // then track its lifetime
-    // finally greedily assign registers because I can
-    ctx->function = function;
-    allocate_register(ctx);
-
+static void check_registers(GenCTX *ctx) {
     for (size_t i = 0; i < ctx->registers.length; i++) {
         const RegAlloc *alloc = (RegAlloc *)ctx->registers.data + i;
         if (alloc->r < 0) continue;
         ctx->reg_used[alloc->r] = true;
     }
+}
 
+static void t(GenCTX *ctx, size_t *stack_size) {
     // calculate stack sub amount
     vector_init(&ctx->stack, sizeof(StackAlloc));
-    size_t stack_size = 0;
+    *stack_size = 0;
     {
-        const IRBasicBlock *block = function->blocks.data;
+        const IRBasicBlock *block = ctx->function->blocks.data;
         const IRInstruction *inst = block->instructions.data;
         while (inst->kind == IR_INSTRUCTION_ALLOCATE) {
-            stack_size += ctype_size(inst->data.allocate_instruction.type, ctx->target);
+            *stack_size += ctype_size(inst->data.allocate_instruction.type, ctx->target);
             StackAlloc alloc = {
                 .id = inst->data.allocate_instruction.address.data.temporary,
-                .offset = (i64)stack_size
+                .offset = (i64)*stack_size
             };
 
             vector_push(&ctx->stack, &alloc);
@@ -250,39 +245,78 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
             const RegAlloc *cur = data + i;
             if (!cur->spilled) continue;
 
-            stack_size += 2;
+            *stack_size += 2;
             StackAlloc alloc = {
                 .id = cur->temp,
-                .offset = (i64)stack_size
+                .offset = (i64)*stack_size
             };
 
             vector_push(&ctx->stack, &alloc);
         }
     }
 
-    fprintf(ctx->output, "\n%s:", function->name);
-    {
-        IRBasicBlock *block = function->blocks.data;
-        fprintf(ctx->output, "\n\t.%s_L%d:", function->name, block->id);
-        fprintf(ctx->output, "\n\t\tpush bp");
-        fprintf(ctx->output, "\n\t\tmov bp, sp");
-        if (stack_size > 0) {
-            fprintf(ctx->output, "\n\t\tmov r7, sp");
-            fprintf(ctx->output, "\n\t\tsub r7, r7, %zu", stack_size);
-            fprintf(ctx->output, "\n\t\tmov sp, r7");
+    if (ctx->function->parameters.length > 4) {
+        uint16_t *parameter_sizes = malloc((ctx->function->parameters.length - 4) * sizeof(uint16_t));
+        memset(parameter_sizes, 0, (ctx->function->parameters.length - 4) * sizeof(uint16_t));
+        for (size_t i = 5; i < ctx->function->parameters.length; i++) {
+            const IRDeclaration *params = ctx->function->parameters.data;
+            const IRDeclaration *param = params + i;
+            parameter_sizes[i - 4] = ctype_size(param->value.type, ctx->target);
         }
 
-        if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpush r4");
-        if (ctx->reg_used[6]) fprintf(ctx->output, "\n\t\tpush r5");
-        if (ctx->reg_used[7]) fprintf(ctx->output, "\n\t\tpush r6");
+        i64 offset = -4; // return address + old rbp
 
-        ctx->block = block;
-        if (!emit_basic_block(ctx)) return false;
+        for (size_t i = 4; i < ctx->function->parameters.length; i++) {
+            // idea is to generate stack allocations and see what happens
+            //* later on I'll fill in the gaps better during the register allocation phase
+            //* or do some magic work on this by creating a new phase
+            const IRDeclaration *params = ctx->function->parameters.data;
+            const IRDeclaration *param = params + i;
+
+            offset += -parameter_sizes[i - 4];
+            StackAlloc alloc = {
+                .id = param->value.data.temporary,
+                .offset = offset
+            };
+
+            vector_push(&ctx->stack, &alloc);
+        }
+
+        free(parameter_sizes);
+    }
+}
+
+static void emit_prologue(const GenCTX *ctx, const size_t stack_size) {
+    const IRBasicBlock *block = ctx->function->blocks.data;
+    fprintf(ctx->output, "\n\t.%s_L%d:", ctx->function->name, block->id);
+    fprintf(ctx->output, "\n\t\tpush bp");
+    fprintf(ctx->output, "\n\t\tmov bp, sp");
+    if (stack_size > 0) {
+        fprintf(ctx->output, "\n\t\tmov r7, sp");
+        fprintf(ctx->output, "\n\t\tsub r7, r7, %zu", stack_size);
+        fprintf(ctx->output, "\n\t\tmov sp, r7");
     }
 
-    for (size_t i = 1; i < function->blocks.length; i++) {
+    if (ctx->reg_used[5]) fprintf(ctx->output, "\n\t\tpush r4");
+    if (ctx->reg_used[6]) fprintf(ctx->output, "\n\t\tpush r5");
+    if (ctx->reg_used[7]) fprintf(ctx->output, "\n\t\tpush r6");
+}
+
+static bool emit_function(GenCTX *ctx, IRFunction *function) {
+    if (ctx == nullptr || function == nullptr) return false;
+    size_t stack_size = 0;
+    ctx->function = function;
+    allocate_register(ctx);
+    check_registers(ctx);
+    t(ctx, &stack_size);
+
+    fprintf(ctx->output, "\n%s:", function->name);
+    emit_prologue(ctx, stack_size);
+    for (size_t i = 0; i < function->blocks.length; i++) {
         IRBasicBlock *block = (IRBasicBlock *)function->blocks.data + i;
+
         fprintf(ctx->output, "\n\t.%s_L%d:", function->name, block->id);
+
         ctx->block = block;
         if (!emit_basic_block(ctx)) return false;
     }
@@ -291,17 +325,19 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
     return true;
 }
 
-bool na16_emit_module(FILE *output, const IRModule *module, const TargetInfo *target) {
-    if (output == nullptr || module == nullptr || target == nullptr) return false;
+bool na16_emit_module(const char *fn, const IRModule *module, const TargetInfo *target) {
+    if (fn == nullptr || module == nullptr || target == nullptr) return false;
     GenCTX ctx = {
         .registers = {0},
-        .output = output,
         .function = nullptr,
         .block = nullptr,
         .reg_used = {0},
         .target = target
     };
 
+
+    FILE *output = fopen(fn, "w");
+    ctx.output = output;
     // TODO handle globals and static an all that shi
 
     fprintf(output, ".section text");
@@ -317,5 +353,6 @@ bool na16_emit_module(FILE *output, const IRModule *module, const TargetInfo *ta
         putc('\n', output);
     }
 
+    fclose(output);
     return !ferror(output);
 }

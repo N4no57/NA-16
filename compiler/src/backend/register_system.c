@@ -549,6 +549,11 @@ static void assign_registers(const GenCTX *ctx) {
             //* if spilled then this variable need loads and stores around it
             //* how would one go about this
             //* sure a simple boolean can tell if it did or did not spill but then what?
+            //? how?
+            //! I know
+            //* go through this whole process
+            //* every spilled value has to have loads and stores inserted around it
+            //* try again until no registers spill
             cur->spilled = true;
         }
     }
@@ -557,12 +562,12 @@ static void assign_registers(const GenCTX *ctx) {
 }
 
 void allocate_register(GenCTX *ctx) {
-    init_registers();
-
     IRBlockID *rpo_blocks = rpo(ctx);
     IRBlockID *rpo_idx = build_rpo_index(ctx, rpo_blocks);
 
+    //! this bundle here is what needs to be looped over to try and fully allocate registers
     vector_init(&ctx->registers, sizeof(RegAlloc));
+    init_registers();
 
     allocate_parameters(ctx, rpo_idx);
 

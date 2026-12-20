@@ -27,6 +27,6 @@ typedef struct GenCTX {
     const TargetInfo *target;
 } GenCTX;
 
-bool na16_emit_module(FILE *output, const IRModule *module, const TargetInfo *target);
+bool na16_emit_module(const char *fn, const IRModule *module, const TargetInfo *target);
 
 #endif //NA_16_NA16_CODEGEN_H
