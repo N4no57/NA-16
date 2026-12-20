@@ -109,6 +109,7 @@ static int scratch_alloc(const RegAlloc *alloc) {
 }
 
 static bool interferes_with_other_fs(const RegAlloc *alloc, const int reg) {
+    if (reg < 0 || reg >= REG_COUNT) return false;
     if (alloc->r != reg) return false;
 
     const FixedSpace *fs = registers[reg].fixed_allocations.data;
@@ -176,7 +177,7 @@ int get_s_allocation(const Vector *allocations, StackAlloc **retval, const IRVal
     return -1;
 }
 
-static bool have_visited(Vector *visited, IRBlockID block) {
+static bool have_visited(const Vector *visited, const IRBlockID block) {
     for (IRBlockID i = 0; i < visited->length; i++) {
         const IRBlockID *data = visited->data;
         const IRBlockID node = data[i];
@@ -226,8 +227,12 @@ static void block_dfs(GenCTX *ctx, const IRBasicBlock *block, Vector *visited) {
 }
 
 static IRBlockID *rpo(GenCTX *ctx) {
+    // rpo blocks array will always be how many blocks there are
+    // from the IR so it should NEVER be any smaller
+
     Vector visited = {0};
     vector_init(&visited, sizeof(IRBlockID));
+    vector_reserve(&visited, ctx->function->blocks.length);
 
     const IRBasicBlock *block = ctx->function->blocks.data;
     block_dfs(ctx, block, &visited);
@@ -264,7 +269,7 @@ static void sort_reg_allocs(const Vector *allocs) {
 }
 
 static void check_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValueID value) {
-    // needs to check and update fixed allocations first because thats why
+    // needs to check and update fixed allocations first... It's because that's why
     for (int i = 0; i < REG_COUNT; i++) {
         FixedSpace *fs = get_fs_alloc(value, i);
 
@@ -317,28 +322,35 @@ static void check_func_boundary(const GenCTX *ctx, const RegAllocSpace call) {
 
     for (size_t i = 0; i < ctx->registers.length; i++) {
         RegAlloc *alloc = (RegAlloc *)ctx->registers.data + i;
-        if (
+        if ( // TODO verify, check that only allocations in this block get through
             !(position_before(alloc->start, space_end) &&
             position_before(space_start, alloc->end))
-        ) continue; // TODO verify, check that only allocations in this block get through
-        // TODO check if it does cross boundary
+        ) continue;
+        // check if it does cross boundary
         if (!position_before(alloc->start, call)) continue;
         if (!position_before(call, alloc->end)) continue;
 
         // crosses call boundary
-        // so attempt to precolour into callee saved registers
+        // so attempt to pre-allocate into callee saved registers
+        const int old_r = alloc->r;
         for (size_t reg = 5; reg < REG_COUNT; reg++) {
-            const int old_r = alloc->r;
             alloc->r = (int)reg;
             if (interferes_with_other_fs(alloc, (int)reg)) continue;
 
             FixedSpace *fs = get_fs_alloc(alloc->temp, old_r);
             if (fs) {
                 FixedSpace save;
+
                 const size_t id = ((u64)fs - (u64)registers[old_r].fixed_allocations.data) / sizeof(FixedSpace);
                 vector_swap_remove(&registers[old_r].fixed_allocations, id, &save);
                 vector_push(&registers[alloc->r].fixed_allocations, &save);
+                break;
             }
+
+            alloc->fixed = true;
+            check_fixed_alloc(&alloc->start, alloc->temp, alloc->r);    // this creates a new fixed allocation
+            check_fixed_alloc(&alloc->end, alloc->temp, alloc->r);      // and this updates its end point
+            // not confusing at all
 
             break;
         }
@@ -351,7 +363,13 @@ static void init_registers(void) {
     }
 }
 
-static IRBlockID *build_rpo_index(GenCTX *ctx, const IRBlockID *rpo_blocks) {
+static void free_registers(void) {
+    for (int i = 0; i < REG_COUNT; i++) {
+        vector_destroy(&registers[i].fixed_allocations);
+    }
+}
+
+static IRBlockID *build_rpo_index(const GenCTX *ctx, const IRBlockID *rpo_blocks) {
     if (!rpo_blocks) return nullptr;
 
     IRBlockID *rpo_idx = malloc(
