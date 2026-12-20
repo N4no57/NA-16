@@ -586,7 +586,7 @@ static void assign_registers(const GenCTX *ctx) {
 
 void allocate_register(GenCTX *ctx) {
     IRBlockID *rpo_blocks = rpo(ctx);
-    IRBlockID *rpo_idx = build_rpo_index(ctx, rpo_blocks);
+    IRBlockID *rpo_idx = build_rpo_index(ctx, rpo_blocks); free(rpo_blocks);
 
     //! this bundle here is what needs to be looped over to try and fully allocate registers
     vector_init(&ctx->registers, sizeof(RegAlloc));
@@ -598,13 +598,13 @@ void allocate_register(GenCTX *ctx) {
     vector_init(&function_calls, sizeof(RegAllocSpace));
 
     collect_allocations(ctx, rpo_idx, &function_calls);
-    process_function_calls(ctx, &function_calls);
+    process_function_calls(ctx, &function_calls); // ! ts wrong also gotta fix this ASS stuff TODO fix it
 
     free(rpo_idx);
-    free(rpo_blocks);
     vector_destroy(&function_calls);
 
     assign_registers(ctx);
 
-    memset(registers, false, REG_COUNT * sizeof(Register));
+    free_registers();
+    memset(registers, 0, REG_COUNT * sizeof(Register));
 }
