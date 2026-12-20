@@ -380,6 +380,7 @@ static void allocate_parameters(GenCTX *ctx, const IRBlockID *rpo_idx) {
 
         const IRValue *value = &param->value;
 
+        // these HAVE to be temporaries
         check_fixed_alloc(&space, value->data.temporary, (int)i);
         check_alloc(ctx, space, value->data.temporary);
 
@@ -390,18 +391,22 @@ static void allocate_parameters(GenCTX *ctx, const IRBlockID *rpo_idx) {
     }
 }
 
+static void check_value_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValue *value) {
+    if (value->kind != IR_VALUE_TEMPORARY) return;
+
+    check_alloc(ctx, space, value->data.temporary);
+}
+
 static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, const RegAllocSpace space, Vector *function_calls) {
     if (instruction->kind == IR_INSTRUCTION_ALLOCATE) return;
     switch (instruction->kind) {
         case IR_INSTRUCTION_CONSTANT:
             break;
         case IR_INSTRUCTION_LOAD: {
-            if (instruction->data.load_instruction.result.kind != IR_VALUE_TEMPORARY) break;
-            check_alloc(ctx, space, instruction->data.load_instruction.result.data.temporary);
+            check_value_alloc(ctx, space, &instruction->data.load_instruction.result);
         } break;
         case IR_INSTRUCTION_STORE: {
-            if (instruction->data.store_instruction.value.kind != IR_VALUE_TEMPORARY) break;
-            check_alloc(ctx, space, instruction->data.store_instruction.value.data.temporary);
+            check_value_alloc(ctx, space, &instruction->data.store_instruction.value);
         } break;
         case IR_INSTRUCTION_ADDRESS:
         case IR_INSTRUCTION_NEGATE:
@@ -418,12 +423,9 @@ static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, c
         case IR_INSTRUCTION_BITWISE_XOR:
         case IR_INSTRUCTION_SHIFT_LEFT:
         case IR_INSTRUCTION_SHIFT_RIGHT: {
-            if (instruction->data.binary_instruction.lhs.kind == IR_VALUE_TEMPORARY)
-                check_alloc(ctx, space, instruction->data.binary_instruction.lhs.data.temporary);
-            if (instruction->data.binary_instruction.rhs.kind == IR_VALUE_TEMPORARY)
-                check_alloc(ctx, space, instruction->data.binary_instruction.rhs.data.temporary);
-            if (instruction->data.binary_instruction.result.kind == IR_VALUE_TEMPORARY)
-                check_alloc(ctx, space, instruction->data.binary_instruction.result.data.temporary);
+            check_value_alloc(ctx, space, &instruction->data.binary_instruction.lhs);
+            check_value_alloc(ctx, space, &instruction->data.binary_instruction.rhs);
+            check_value_alloc(ctx, space, &instruction->data.binary_instruction.result);
         } break;
         case IR_INSTRUCTION_EQUAL:
         case IR_INSTRUCTION_NOT_EQUAL:
@@ -431,10 +433,8 @@ static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, c
         case IR_INSTRUCTION_LESS_EQUAL:
         case IR_INSTRUCTION_GREATER_THAN:
         case IR_INSTRUCTION_GREATER_EQUAL: {
-            if (instruction->data.binary_instruction.lhs.kind == IR_VALUE_TEMPORARY)
-                check_alloc(ctx, space, instruction->data.binary_instruction.lhs.data.temporary);
-            if (instruction->data.binary_instruction.rhs.kind == IR_VALUE_TEMPORARY)
-                check_alloc(ctx, space, instruction->data.binary_instruction.rhs.data.temporary);
+            check_value_alloc(ctx, space, &instruction->data.binary_instruction.lhs);
+            check_value_alloc(ctx, space, &instruction->data.binary_instruction.rhs);
         } break;
         case IR_INSTRUCTION_CAST:
         case IR_INSTRUCTION_JUMP:
@@ -454,19 +454,20 @@ static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, c
                 alloc->r = 0;
             }
 
-            if (instruction->data.call_instruction.callee.kind == IR_VALUE_TEMPORARY)
-                check_alloc(ctx, space, instruction->data.call_instruction.callee.data.temporary);
+            check_value_alloc(ctx, space, &instruction->data.call_instruction.callee);
 
 
             for (size_t arg_c = 0; arg_c < instruction->data.call_instruction.argument_count; arg_c++) {
                 const IRValue *arg = &instruction->data.call_instruction.arguments[arg_c];
-                check_fixed_alloc(&space, arg->data.temporary, (int)arg_c);
-                check_alloc(ctx, space, arg->data.temporary);
-
-                // TODO stack args for arguments after i = 3
                 if (arg_c > 3) {
+                    // TODO stack args for arguments after i = 3
                     continue;
                 }
+
+                if (arg->kind != IR_VALUE_TEMPORARY) continue;
+
+                check_fixed_alloc(&space, arg->data.temporary, (int)arg_c);
+                check_alloc(ctx, space, arg->data.temporary);
 
                 RegAlloc *alloc;
                 get_allocation(&ctx->registers, &alloc, arg->data.temporary);
@@ -478,9 +479,7 @@ static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, c
         } break;
         case IR_INSTRUCTION_RETURN: {
             if (!instruction->data.return_instruction.has_value) break;
-            if (instruction->data.return_instruction.value.kind != IR_VALUE_TEMPORARY) break;
-
-            check_alloc(ctx, space, instruction->data.return_instruction.value.data.temporary);
+            check_value_alloc(ctx, space, &instruction->data.return_instruction.value);
         } break;
         default:
             break;
