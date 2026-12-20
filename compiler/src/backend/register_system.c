@@ -482,6 +482,11 @@ static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, c
                     continue;
                 }
 
+                //! this is wrong in some regard
+                // TODO fix this shit cus my dumbass didn't do ts right bro
+                // the problem is constants don't work for SHIIT
+                // so sum like "foo(1);" just breaks
+
                 if (arg->kind != IR_VALUE_TEMPORARY) continue;
 
                 check_fixed_alloc(&space, arg->data.temporary, (int)arg_c);
