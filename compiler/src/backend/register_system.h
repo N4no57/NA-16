@@ -15,7 +15,6 @@ typedef struct RegAlloc {
     int r;
     bool fixed;
     bool spilled;
-    bool crosses_function_boundry;
 } RegAlloc;
 
 typedef struct StackAlloc {
