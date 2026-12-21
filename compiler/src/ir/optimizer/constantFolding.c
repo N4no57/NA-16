@@ -1,4 +1,4 @@
-#include "constantPropagation.h"
+#include "constantFolding.h"
 
 static bool is_constant(IRValueKind value) {
     return value == IR_VALUE_INTEGER_CONSTANT || value == IR_VALUE_FLOATING_POINT || value == IR_VALUE_POINTER;
@@ -223,5 +223,17 @@ void constant_fold(IRInstruction *inst) {
         case IR_INSTRUCTION_GREATER_THAN:
         case IR_INSTRUCTION_GREATER_EQUAL:
             break;
+    }
+}
+
+void constant_fold_pass(const IRFunction *func) {
+    const IRBasicBlock *blocks = func->blocks.data;
+    for (size_t b = 0; b < func->blocks.length; b++) {
+        IRInstruction *instructions = blocks[b].instructions.data;
+
+        for (size_t i = 0; i < blocks[b].instructions.length; i++) {
+            // just constant folding for now
+            constant_fold(instructions + i);
+        }
     }
 }
