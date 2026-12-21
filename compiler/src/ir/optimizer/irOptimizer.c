@@ -1,5 +1,6 @@
 #include "irOptimizer.h"
-#include "constantFolding.h"
+#include "scalar/constantFolding.h"
+#include "scalar/constantPropagation.h"
 
 static void function_scalar_optimize_pass(IRFunction *func) {
     // this is a single pass
@@ -9,6 +10,8 @@ static void function_scalar_optimize_pass(IRFunction *func) {
     //  - dead code elimination     (TODO)
 
     constant_fold_pass(func);
+    constant_propagate_pass(func);
+    dead_code_elimination_pass(func);
 }
 
 void ir_optimize(IRModule *module) {

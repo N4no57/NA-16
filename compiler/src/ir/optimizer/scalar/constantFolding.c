@@ -184,7 +184,6 @@ static bool perform_operation(const IRInstructionKind op, const IRValue *lhs, co
 void constant_fold(IRInstruction *inst) {
     switch (inst->kind) {
         default:
-            break;
         case IR_INSTRUCTION_ADDRESS:
         case IR_INSTRUCTION_NEGATE:
         case IR_INSTRUCTION_BITWISE_NOT:

@@ -21,8 +21,9 @@ add_executable(Compiler src/main.c
         src/ir/irChecker.c src/ir/irChecker.h
         src/backend/register_system.c src/backend/register_system.h
         src/ir/optimizer/irOptimizer.c src/ir/optimizer/irOptimizer.h
-        src/ir/optimizer/constantFolding.c
-        src/ir/optimizer/constantFolding.h
+        src/ir/optimizer/scalar/constantFolding.c src/ir/optimizer/scalar/constantFolding.h
+        src/ir/optimizer/scalar/constantPropagation.c
+        src/ir/optimizer/scalar/constantPropagation.h
 )
 
 target_link_libraries(Compiler
