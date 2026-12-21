@@ -36,7 +36,7 @@ static const char *comp_to_str[IR_INSTRUCTION_COUNT] = {
 };
 
 static Error emit_value(FILE *output, const IRValue *value) {
-    if (value->kind != IR_VALUE_LABEL) fprintf(output, "%s ", ctype_to_ir_str[value->type->kind]);
+    if (value->type != nullptr && value->kind != IR_VALUE_LABEL) fprintf(output, "%s ", ctype_to_ir_str[value->type->kind]);
 
     switch (value->kind) {
         case IR_VALUE_INTEGER_CONSTANT: {
