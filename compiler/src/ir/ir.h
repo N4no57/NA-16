@@ -174,6 +174,7 @@ typedef struct IRFunction {
     Vector blocks;
 
     IRBlockID entry_block;
+    IRValueID last_id;
 } IRFunction;
 
 typedef struct IRModule {

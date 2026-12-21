@@ -1175,6 +1175,7 @@ static Error lower_function_definition(LoweringContext *ctx, FunctionDefinition 
         ctx->block->terminated = true;
     }
 
+    func.last_id = ctx->next_temp;
     return vector_push(&module->IRFunctions, &func);
 }
 
