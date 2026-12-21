@@ -578,33 +578,230 @@ static void assign_registers(const GenCTX *ctx) {
             //* every spilled value has to have loads and stores inserted around it
             //* try again until no registers spill
             cur->spilled = true;
+            vector_destroy(&active);
+            return true;
         }
     }
 
     vector_destroy(&active);
+    return false;
+}
+
+static void insert_load(IRBasicBlock *block, const IRValue *address, const IRValue *new_value, size_t *idx) {
+    const IRInstruction load = {
+        .kind = IR_INSTRUCTION_LOAD,
+        // .source_span = ,
+        .data.load_instruction = {
+            .address = *address,
+            .result = *new_value
+        }
+    };
+
+    vector_insert(&block->instructions, (*idx)++, &load);
+}
+
+static void insert_store(IRBasicBlock *block, const IRValue *address, const IRValue *new_value, size_t *idx) {
+    const IRInstruction store = {
+        .kind = IR_INSTRUCTION_STORE,
+        // .source_span = ,
+        .data.store_instruction = {
+            .address = *address,
+            .value = *new_value
+        }
+    };
+
+    vector_insert(&block->instructions, (*idx)++, &store);
+}
+
+static void check_result(IRBasicBlock *block, IRInstruction **inst, const IRValue *value, const IRValue *address, const IRValue *new_value, const IRValueID vreg, size_t *idx) {
+    if (value->kind != IR_VALUE_TEMPORARY) return;
+    if (value->data.temporary != vreg) return;
+    insert_store(block, address, new_value, idx);
+    (*inst)++;
+}
+
+static bool check_value(IRBasicBlock *block, IRInstruction **inst, IRValue *value, const IRValue *address, const IRValue *new_value, const IRValueID vreg, size_t *idx) {
+    if (value->kind != IR_VALUE_TEMPORARY) return false;
+    if (value->data.temporary != vreg) return false;
+    insert_load(block, address, new_value, idx);
+    (*inst)++;
+    return true;
+}
+
+static void gen_load_store(const GenCTX *ctx, IRBasicBlock *block, IRInstruction *instruction, const IRValue *address, const IRValueID vreg, size_t *idx) {
+    // because checking this for a second time is kind of wasteful handle the vreg madness here
+    const IRValue new_value = {
+        .kind = IR_VALUE_TEMPORARY,
+        .type = address->type,
+        .data.temporary = ctx->function->last_id++
+    };
+
+    switch (instruction->kind) {
+        case IR_INSTRUCTION_CONSTANT:
+            break;
+        case IR_INSTRUCTION_LOAD: {
+            // if (instruction->data.load_instruction.result.data.temporary != IR_VALUE_TEMPORARY) break;
+            // if (instruction->data.load_instruction.result.data.)
+        } break;
+        case IR_INSTRUCTION_STORE: {
+            // check_value_alloc(ctx, space, &instruction->data.store_instruction.value);
+        } break;
+        case IR_INSTRUCTION_ADDRESS:
+        case IR_INSTRUCTION_NEGATE:
+        case IR_INSTRUCTION_BITWISE_NOT:
+        case IR_INSTRUCTION_LOGICAL_NOT:
+            break;
+        case IR_INSTRUCTION_ADD:
+        case IR_INSTRUCTION_SUBTRACT:
+        case IR_INSTRUCTION_MULTIPLY:
+        case IR_INSTRUCTION_DIVIDE:
+        case IR_INSTRUCTION_MODULO:
+        case IR_INSTRUCTION_BITWISE_AND:
+        case IR_INSTRUCTION_BITWISE_OR:
+        case IR_INSTRUCTION_BITWISE_XOR:
+        case IR_INSTRUCTION_SHIFT_LEFT:
+        case IR_INSTRUCTION_SHIFT_RIGHT: {
+            bool inserted = check_value(block, &instruction, &instruction->data.binary_instruction.lhs, address, &new_value, vreg, idx);
+            if (inserted) instruction->data.binary_instruction.lhs = new_value;
+            inserted = check_value(block, &instruction, &instruction->data.binary_instruction.rhs, address, &new_value, vreg, idx);
+            if (inserted) instruction->data.binary_instruction.rhs = new_value;
+            (*idx)++; //* move past instruction in question
+            const IRValue *res_val = &instruction->data.binary_instruction.result;
+            check_result(block, &instruction, res_val, address, res_val, vreg, idx);
+        } return;
+        case IR_INSTRUCTION_EQUAL:
+        case IR_INSTRUCTION_NOT_EQUAL:
+        case IR_INSTRUCTION_LESS_THAN:
+        case IR_INSTRUCTION_LESS_EQUAL:
+        case IR_INSTRUCTION_GREATER_THAN:
+        case IR_INSTRUCTION_GREATER_EQUAL: {
+            bool inserted = check_value(block, &instruction, &instruction->data.binary_instruction.lhs, address, &new_value, vreg, idx);
+            if (inserted) instruction->data.binary_instruction.lhs = new_value;
+            inserted = check_value(block, &instruction, &instruction->data.binary_instruction.rhs, address, &new_value, vreg, idx);
+            if (inserted) instruction->data.binary_instruction.rhs = new_value;
+            (*idx)++; //* move past instruction in question
+        } return;
+        case IR_INSTRUCTION_CAST:
+        case IR_INSTRUCTION_JUMP:
+        case IR_INSTRUCTION_BRANCH:
+            break;
+        case IR_INSTRUCTION_CALL: {
+            bool inserted = check_value(block, &instruction, &instruction->data.call_instruction.callee, address, &new_value, vreg, idx);
+            if (inserted) instruction->data.call_instruction.callee = new_value;
+
+            for (size_t arg_c = 0; arg_c < instruction->data.call_instruction.argument_count; arg_c++) {
+                IRValue *arg = &instruction->data.call_instruction.arguments[arg_c];
+
+                if (arg->kind != IR_VALUE_TEMPORARY) continue;
+
+                inserted = check_value(block, &instruction, arg, address, &new_value, vreg, idx);
+                if (inserted) instruction->data.call_instruction.arguments[arg_c] = new_value;
+            }
+
+            (*idx)++; //* move past instruction in question
+
+            if (
+                instruction->data.call_instruction.has_result &&
+                instruction->data.call_instruction.result.kind == IR_VALUE_TEMPORARY
+            ) {
+                const IRValue *old_val = &instruction->data.call_instruction.result;
+                check_result(block, &instruction, old_val, address, old_val, vreg, idx);
+            }
+        } return;
+        case IR_INSTRUCTION_RETURN: {
+            if (!instruction->data.return_instruction.has_value) break;
+            const bool inserted = check_value(block, &instruction, &instruction->data.return_instruction.value, address, &new_value, vreg, idx);
+            if (inserted) instruction->data.return_instruction.value = new_value;
+            (*idx)++; //* move past instruction in question
+        } return;
+        default:
+            break;
+    }
+
+    (*idx)++;
+}
+
+static void insert_load_store(const GenCTX *ctx, const RegAlloc *cur, const IRValue *address, const IRBlockID *rpo_blocks) {
+    if (!rpo_blocks) return;
+    IRBasicBlock *blocks = ctx->function->blocks.data;
+
+    // these rpo id's get turned back to block id's with rpo_blocks
+    for (IRBlockID b = cur->start.rpo; b <= cur->end.rpo; b++) {
+        IRBasicBlock *block = &blocks[rpo_blocks[b]];
+        IRInstruction *instructions = block->instructions.data;
+
+        size_t i = cur->start.instruction;
+        while (i < block->instructions.length) {
+            IRInstruction *instruction = instructions + i;
+
+            gen_load_store(ctx, block, instruction, address, cur->temp.temp, &i);
+        }
+    }
+}
+
+static void handle_spills(const GenCTX *ctx, const IRBlockID *rpo_blocks) {
+    // the idea is to go through all the spilled registers
+    // find where they are used and insert loads and stores before and after usage
+
+    // TODO create heuristic for determining what to spill
+
+    for (size_t i = 0; i < ctx->registers.length; i++) {
+        RegAlloc *data = ctx->registers.data;
+        RegAlloc *cur = data + i;
+
+        if (!cur->spilled) continue;
+        IRBasicBlock *blocks = ctx->function->blocks.data;
+
+        IRInstruction alloc = {
+            .kind = IR_INSTRUCTION_ALLOCATE,
+            // .source_span = ,
+            .data.allocate_instruction = {
+                .address = {
+                    .kind = IR_VALUE_TEMPORARY,
+                    .type = cur->temp.type,
+                    .data.temporary = ctx->function->last_id++
+                },
+                .type = cur->temp.type
+            }
+        };
+
+        vector_insert(&blocks->instructions, 0, &alloc);
+        insert_load_store(ctx, cur, &alloc.data.allocate_instruction.address, rpo_blocks);
+        cur->spilled = false;
+    }
 }
 
 void allocate_register(GenCTX *ctx) {
     IRBlockID *rpo_blocks = rpo(ctx);
-    IRBlockID *rpo_idx = build_rpo_index(ctx, rpo_blocks); free(rpo_blocks);
+    IRBlockID *rpo_idx = build_rpo_index(ctx, rpo_blocks);
 
     //! this bundle here is what needs to be looped over to try and fully allocate registers
     vector_init(&ctx->registers, sizeof(RegAlloc));
     init_registers();
 
-    allocate_parameters(ctx, rpo_idx);
+    bool spilled = false;
+    do {
+        vector_clear(&ctx->registers);
+        for (size_t i = 0; i < REG_COUNT; i++) {
+            vector_clear(&registers[i].fixed_allocations);
+        }
 
-    Vector function_calls = {0};
-    vector_init(&function_calls, sizeof(RegAllocSpace));
+        allocate_parameters(ctx, rpo_idx);
 
-    collect_allocations(ctx, rpo_idx, &function_calls);
-    process_function_calls(ctx, &function_calls); // ! ts wrong also gotta fix this ASS stuff TODO fix it
+        Vector function_calls = {0};
+        vector_init(&function_calls, sizeof(RegAllocSpace));
+
+        collect_allocations(ctx, rpo_idx, &function_calls);
+        process_function_calls(ctx, &function_calls); // ! ts wrong also gotta fix this ASS stuff (TODO fix it)
+
+        vector_destroy(&function_calls);
+
+        spilled = assign_registers(ctx);
+        if (spilled) handle_spills(ctx, rpo_blocks);
+    } while (spilled);
 
     free(rpo_idx);
-    vector_destroy(&function_calls);
-
-    assign_registers(ctx);
-
+    free(rpo_blocks);
     free_registers();
     memset(registers, 0, REG_COUNT * sizeof(Register));
 }
