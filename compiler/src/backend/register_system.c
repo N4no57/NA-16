@@ -421,8 +421,9 @@ static void check_value_alloc(GenCTX *ctx, const RegAllocSpace space, const IRVa
 static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, const RegAllocSpace space, Vector *function_calls) {
     if (instruction->kind == IR_INSTRUCTION_ALLOCATE) return;
     switch (instruction->kind) {
-        case IR_INSTRUCTION_CONSTANT:
-            break;
+        case IR_INSTRUCTION_CONSTANT: {
+            check_value_alloc(ctx, space, &instruction->data.constant_instruction.result);
+        } break;
         case IR_INSTRUCTION_LOAD: {
             check_value_alloc(ctx, space, &instruction->data.load_instruction.result);
         } break;
@@ -640,8 +641,11 @@ static void gen_load_store(const GenCTX *ctx, IRBasicBlock *block, IRInstruction
     };
 
     switch (instruction->kind) {
-        case IR_INSTRUCTION_CONSTANT:
-            break;
+        case IR_INSTRUCTION_CONSTANT: {
+            const bool inserted = check_value(block, &instruction, &instruction->data.constant_instruction.result, address, &new_value, vreg, idx);
+            if (inserted) instruction->data.constant_instruction.result = new_value;
+            (*idx)++; //* move past instruction in question
+        } break;
         case IR_INSTRUCTION_LOAD: {
             // if (instruction->data.load_instruction.result.data.temporary != IR_VALUE_TEMPORARY) break;
             // if (instruction->data.load_instruction.result.data.)

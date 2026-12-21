@@ -105,7 +105,12 @@ static bool emit_return(GenCTX *ctx, const IRInstruction *inst) {
 
 static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
     switch (inst->kind) {
-        case IR_INSTRUCTION_CONSTANT:
+        case IR_INSTRUCTION_CONSTANT: {
+            fprintf(ctx->output, "\n\t\tmov ");
+            emit_value(ctx, &inst->data.constant_instruction.result);
+            fprintf(ctx->output, ", ");
+            emit_value(ctx, &inst->data.constant_instruction.value);
+        } return true;
         case IR_INSTRUCTION_ALLOCATE:
             break;
         case IR_INSTRUCTION_LOAD: {
@@ -203,7 +208,7 @@ static bool emit_instruction(GenCTX *ctx, const IRInstruction *inst) {
         default: break;
     }
 
-    return true;
+    return false;
 }
 
 static bool emit_basic_block(GenCTX *ctx) {
@@ -222,7 +227,7 @@ static void check_registers(GenCTX *ctx) {
     }
 }
 
-static void t(GenCTX *ctx, size_t *stack_size) {
+static void t(GenCTX *ctx, size_t *stack_size) { // TODO better name cus ts ASS
     // calculate stack sub amount
     vector_init(&ctx->stack, sizeof(StackAlloc));
     *stack_size = 0;

@@ -20,7 +20,9 @@ add_executable(Compiler src/main.c
         src/ir/irPrinter.c src/ir/irPrinter.h
         src/ir/irChecker.c src/ir/irChecker.h
         src/backend/register_system.c src/backend/register_system.h
-        src/ir/irOptimizer.c src/ir/irOptimizer.h
+        src/ir/optimizer/irOptimizer.c src/ir/optimizer/irOptimizer.h
+        src/ir/optimizer/constantPropagation.c
+        src/ir/optimizer/constantPropagation.h
 )
 
 target_link_libraries(Compiler

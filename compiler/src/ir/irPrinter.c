@@ -70,8 +70,12 @@ static Error emit_instruction(IRctx *ctx, const IRInstruction *inst) {
     FILE *output = ctx->output;
 
     switch (inst->kind) {
-        case IR_INSTRUCTION_CONSTANT:
-            break;
+        case IR_INSTRUCTION_CONSTANT: {
+            fprintf(output, "\n\t\tmov ");
+            emit_value(output, &inst->data.constant_instruction.result);
+            fprintf(output, ", ");
+            emit_value(output, &inst->data.constant_instruction.value);
+        } return ERROR_OK;
         case IR_INSTRUCTION_LOAD: {
             fprintf(output, "\n\t\tload ");
             emit_value(output, &inst->data.load_instruction.result);

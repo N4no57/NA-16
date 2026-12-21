@@ -13,6 +13,7 @@
 #include "target/target.h"
 #include "backend/na16_codegen.h"
 #include "ir/irChecker.h"
+#include "ir/optimizer/irOptimizer.h"
 
 int main(void) {
     Error code;
@@ -53,6 +54,16 @@ int main(void) {
 
     {
         FILE *f = fopen("test.ir", "w");
+        code = emit_ir(f, &module);
+        if (code != ERROR_OK) return (int)code;
+        fclose(f);
+    }
+
+    ir_optimize(&module);
+    ir_check(&module);
+
+    {
+        FILE *f = fopen("test_O.ir", "w");
         code = emit_ir(f, &module);
         if (code != ERROR_OK) return (int)code;
         fclose(f);

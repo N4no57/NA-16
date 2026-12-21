@@ -11,8 +11,9 @@ typedef enum IRValueKind {
     IR_VALUE_NONE,
 
     // value
-    IR_VALUE_INTEGER_CONSTANT,
+    IR_VALUE_INTEGER_CONSTANT,  // char, short, int... and so on
     IR_VALUE_FLOATING_POINT,
+    IR_VALUE_POINTER,           // fanciful way of saying integer constant but special
 
     // label
     IR_VALUE_LABEL,
@@ -29,6 +30,8 @@ typedef struct IRValue {
 
     union {
         u64 integer_constant;
+        double float_constant;
+        uintptr_t pointer;
         IRValueID temporary;
         char *label;
     } data;
@@ -36,7 +39,14 @@ typedef struct IRValue {
 
 typedef enum IRInstructionKind {
     // Constants
-    IR_INSTRUCTION_CONSTANT,
+    IR_INSTRUCTION_CONSTANT, // This is a special instruction
+    // examples of when it would show up in the IR are in things like constants for function arguments
+    // so instead of "call fib(10) -> %0"
+    // it would be:
+    // %0 = i32 10
+    // call fib(%0) -> %1
+    // or during optimization through constant folding
+    // "add i32 %0, i32 10, i32 2" -> "%0 = i32 12"
 
     // Memory
     IR_INSTRUCTION_LOAD,
@@ -102,6 +112,7 @@ typedef struct IRInstruction {
     union {
         struct {
             IRValue value;
+            IRValue result;
         } constant_instruction;
 
         struct {
