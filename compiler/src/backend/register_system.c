@@ -115,7 +115,7 @@ static bool interferes_with_other_fs(const RegAlloc *alloc, const int reg) {
     const FixedSpace *fs = registers[reg].fixed_allocations.data;
 
     for (size_t i = 0; i < registers[reg].fixed_allocations.length; i++) {
-        if (fs[i].vreg == alloc->temp) continue;
+        if (fs[i].vreg == alloc->temp.temp) continue;
         if (!spaces_interfere(alloc->start, alloc->end, fs[i].start, fs[i].end)) continue;
 
         return true;
@@ -153,7 +153,7 @@ int get_allocation(const Vector *allocations, RegAlloc **retval, const IRValueID
     for (size_t i = 0; i < allocations->length; i++) {
         RegAlloc alloc;
         vector_get(allocations, i, &alloc);
-        if (alloc.temp == id) {
+        if (alloc.temp.temp == id) {
             *retval = (RegAlloc *)allocations->data + i;
             return 0;
         }
@@ -268,10 +268,10 @@ static void sort_reg_allocs(const Vector *allocs) {
     }
 }
 
-static void check_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValueID value) {
+static void check_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValue *value) {
     // needs to check and update fixed allocations first... It's because that's why
     for (int i = 0; i < REG_COUNT; i++) {
-        FixedSpace *fs = get_fs_alloc(value, i);
+        FixedSpace *fs = get_fs_alloc(value->data.temporary, i);
 
         if (!fs) continue;
 
@@ -285,7 +285,7 @@ static void check_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValueID 
     }
 
     RegAlloc *alloc;
-    const int res = get_allocation(&ctx->registers, &alloc, value);
+    const int res = get_allocation(&ctx->registers, &alloc, value->data.temporary);
 
     if (res == 0) {
         if (position_before(space, alloc->start)) {
@@ -302,7 +302,10 @@ static void check_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValueID 
     const RegAlloc new_alloc = {
         .start = space,
         .end = space,
-        .temp = value,
+        .temp = {
+            .temp = value->data.temporary,
+            .type = value->type
+        },
         .r = -1
     };
 
@@ -337,7 +340,7 @@ static void check_func_boundary(const GenCTX *ctx, const RegAllocSpace call) {
             alloc->r = (int)reg;
             if (interferes_with_other_fs(alloc, (int)reg)) continue;
 
-            FixedSpace *fs = get_fs_alloc(alloc->temp, old_r);
+            FixedSpace *fs = get_fs_alloc(alloc->temp.temp, old_r);
             if (fs) {
                 FixedSpace save;
 
@@ -348,8 +351,8 @@ static void check_func_boundary(const GenCTX *ctx, const RegAllocSpace call) {
             }
 
             alloc->fixed = true;
-            check_fixed_alloc(&alloc->start, alloc->temp, alloc->r);    // this creates a new fixed allocation
-            check_fixed_alloc(&alloc->end, alloc->temp, alloc->r);      // and this updates its end point
+            check_fixed_alloc(&alloc->start, alloc->temp.temp, alloc->r);    // this creates a new fixed allocation
+            check_fixed_alloc(&alloc->end, alloc->temp.temp, alloc->r);      // and this updates its end point
             // not confusing at all
 
             break;
@@ -400,7 +403,7 @@ static void allocate_parameters(GenCTX *ctx, const IRBlockID *rpo_idx) {
 
         // these HAVE to be temporaries
         check_fixed_alloc(&space, value->data.temporary, (int)i);
-        check_alloc(ctx, space, value->data.temporary);
+        check_alloc(ctx, space, value);
 
         RegAlloc *alloc;
         get_allocation(&ctx->registers, &alloc, value->data.temporary);
@@ -412,7 +415,7 @@ static void allocate_parameters(GenCTX *ctx, const IRBlockID *rpo_idx) {
 static void check_value_alloc(GenCTX *ctx, const RegAllocSpace space, const IRValue *value) {
     if (value->kind != IR_VALUE_TEMPORARY) return;
 
-    check_alloc(ctx, space, value->data.temporary);
+    check_alloc(ctx, space, value);
 }
 
 static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, const RegAllocSpace space, Vector *function_calls) {
@@ -464,7 +467,7 @@ static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, c
                 instruction->data.call_instruction.result.kind == IR_VALUE_TEMPORARY
             ) {
                 check_fixed_alloc(&space, instruction->data.call_instruction.result.data.temporary, 0);
-                check_alloc(ctx, space, instruction->data.call_instruction.result.data.temporary);
+                check_alloc(ctx, space, &instruction->data.call_instruction.result);
 
                 RegAlloc *alloc;
                 get_allocation(&ctx->registers, &alloc, instruction->data.call_instruction.result.data.temporary);
@@ -490,7 +493,7 @@ static void process_instruction(GenCTX *ctx, const IRInstruction *instruction, c
                 if (arg->kind != IR_VALUE_TEMPORARY) continue;
 
                 check_fixed_alloc(&space, arg->data.temporary, (int)arg_c);
-                check_alloc(ctx, space, arg->data.temporary);
+                check_alloc(ctx, space, arg);
 
                 RegAlloc *alloc;
                 get_allocation(&ctx->registers, &alloc, arg->data.temporary);
@@ -541,7 +544,7 @@ static void process_function_calls(const GenCTX *ctx, const Vector *function_cal
     }
 }
 
-static void assign_registers(const GenCTX *ctx) {
+static bool assign_registers(const GenCTX *ctx) {
     sort_reg_allocs(&ctx->registers);
 
     Vector active = {0};
@@ -775,7 +778,6 @@ void allocate_register(GenCTX *ctx) {
     IRBlockID *rpo_blocks = rpo(ctx);
     IRBlockID *rpo_idx = build_rpo_index(ctx, rpo_blocks);
 
-    //! this bundle here is what needs to be looped over to try and fully allocate registers
     vector_init(&ctx->registers, sizeof(RegAlloc));
     init_registers();
 

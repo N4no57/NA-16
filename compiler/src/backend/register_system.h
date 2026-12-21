@@ -8,10 +8,15 @@ typedef struct RegAllocSpace {
     size_t instruction;
 } RegAllocSpace;
 
+typedef struct AllocTemp {
+    IRValueID temp;
+    const CType *type;    // book keeping
+} AllocTemp;
+
 typedef struct RegAlloc {
     RegAllocSpace start;
     RegAllocSpace end;
-    IRValueID temp;
+    AllocTemp temp;
     int r;
     bool fixed;
     bool spilled;

@@ -247,7 +247,7 @@ static void t(GenCTX *ctx, size_t *stack_size) {
 
             *stack_size += 2;
             StackAlloc alloc = {
-                .id = cur->temp,
+                .id = cur->temp.temp,
                 .offset = (i64)*stack_size
             };
 
