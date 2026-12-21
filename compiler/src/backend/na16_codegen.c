@@ -325,10 +325,11 @@ static bool emit_function(GenCTX *ctx, IRFunction *function) {
     return true;
 }
 
-bool na16_emit_module(const char *fn, const IRModule *module, const TargetInfo *target) {
+bool na16_emit_module(const char *fn, IRModule *module, const TargetInfo *target) {
     if (fn == nullptr || module == nullptr || target == nullptr) return false;
     GenCTX ctx = {
         .registers = {0},
+        .module = module,
         .function = nullptr,
         .block = nullptr,
         .reg_used = {0},

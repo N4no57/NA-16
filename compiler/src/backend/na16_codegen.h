@@ -17,6 +17,7 @@ typedef struct GenCTX {
     Vector registers;   // RegAlloc
     Vector stack;       // StackAlloc
     FILE *output;
+    IRModule *module;   // for debug purposes
     IRFunction *function;
     IRBasicBlock *block;
 
@@ -27,6 +28,6 @@ typedef struct GenCTX {
     const TargetInfo *target;
 } GenCTX;
 
-bool na16_emit_module(const char *fn, const IRModule *module, const TargetInfo *target);
+bool na16_emit_module(const char *fn, IRModule *module, const TargetInfo *target);
 
 #endif //NA_16_NA16_CODEGEN_H
