@@ -16,14 +16,11 @@ add_executable(Compiler src/main.c
         src/parser/parser.c src/parser/parser.h
         src/semantic_analyser/analyser.c src/semantic_analyser/analyser.h
         src/ir/ir.c src/ir/ir.h
-        src/backend/na16_codegen.c src/backend/na16_codegen.h
-        src/preprocessor/macro.c src/preprocessor/macro.h
-        src/ir/irPrinter.c
-        src/ir/irPrinter.h
-        src/ir/irChecker.c
-        src/ir/irChecker.h
-        src/backend/register_system.c
-        src/backend/register_system.h
+        src/backend/na16_codegen.c src/backend/na16_codegen.h src/preprocessor/macro.c src/preprocessor/macro.h
+        src/ir/irPrinter.c src/ir/irPrinter.h
+        src/ir/irChecker.c src/ir/irChecker.h
+        src/backend/register_system.c src/backend/register_system.h
+        src/ir/irOptimizer.c src/ir/irOptimizer.h
 )
 
 target_link_libraries(Compiler

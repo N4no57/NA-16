@@ -1,0 +1,4 @@
+#ifndef NA_16_IROPTIMIZER_H
+#define NA_16_IROPTIMIZER_H
+
+#endif //NA_16_IROPTIMIZER_H
