@@ -21,6 +21,13 @@ static Constant *get_const(const Vector *constList, const IRValueID c) {
     return nullptr;
 }
 
+static void prop_check(IRValue *value, const Vector *constList) {
+    if (value->kind != IR_VALUE_TEMPORARY) return;
+    const Constant *valueEntry = get_const(constList, value->data.temporary);
+    if (!valueEntry) return;
+    *value = *valueEntry->constant;
+}
+
 static void handle_propagation_inst(IRInstruction *inst, const Vector *constList) {
     switch (inst->kind) {
         case IR_INSTRUCTION_LOAD:
@@ -47,21 +54,20 @@ static void handle_propagation_inst(IRInstruction *inst, const Vector *constList
         case IR_INSTRUCTION_LESS_EQUAL:
         case IR_INSTRUCTION_GREATER_THAN:
         case IR_INSTRUCTION_GREATER_EQUAL: {
-            if (inst->data.binary_instruction.lhs.kind == IR_VALUE_TEMPORARY) {
-                const Constant *value = get_const(constList, inst->data.binary_instruction.lhs.data.temporary);
-                inst->data.binary_instruction.lhs = *value->constant;
-            }
-
-            if (inst->data.binary_instruction.rhs.kind == IR_VALUE_TEMPORARY) {
-                const Constant *value = get_const(constList, inst->data.binary_instruction.rhs.data.temporary);
-                inst->data.binary_instruction.rhs = *value->constant;
-            }
+            prop_check(&inst->data.binary_instruction.lhs, constList);
+            prop_check(&inst->data.binary_instruction.rhs, constList);
         } break;
         case IR_INSTRUCTION_CAST:
         case IR_INSTRUCTION_JUMP:
         case IR_INSTRUCTION_BRANCH:
-        case IR_INSTRUCTION_CALL:
-        case IR_INSTRUCTION_RETURN:
+            break;
+        case IR_INSTRUCTION_CALL: {
+
+        } break;
+        case IR_INSTRUCTION_RETURN: {
+            if (!inst->data.return_instruction.has_value) return;
+            prop_check(&inst->data.return_instruction.value, constList);
+        } break;
         default:
             break;
     }
